@@ -122,9 +122,3 @@ git clone https://github.com/Luojqq/visio-image-rebuilder.git `
 
 开启新会话后，附上参考图并描述交付要求，例如：“使用 visio-image-rebuilder 重建这张流程图。保留中文标签和动态连接线，只输出可编辑的 .vsdx。” 默认技术标样式和自定义绘图说明见 [SKILL.md](SKILL.md)。
 
-## 限制
-
-- 绘图、预览和纠错依赖 Windows 与桌面版 Visio COM 自动化。
-- 自动纠错只处理既有节点的有限几何和纯色属性，不识别图片中的文字或新形状，不调整连接关系。
-- 裁剪不一致、比例差异、遮挡和复杂渐变需要人工处理。
-- PPTX 导出为 SVG 图片；Visio 文件保留原生可编辑图形。

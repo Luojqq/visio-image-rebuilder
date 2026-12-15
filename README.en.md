@@ -153,13 +153,3 @@ powershell -ExecutionPolicy Bypass -File scripts\visio_rebuild_scaffold.ps1 `
   -ExportFormats svg,pdf,pptx `
   -OutputDir "C:\path\outputs"
 ```
-
-## Acceptance Criteria
-
-- The final `.vsdx` uses native editable Visio shapes, text, and connectors.
-- No full-page reference image remains in `visio/media`.
-- Main hierarchy, labels, and connector topology match the reference.
-- The reference aspect ratio is preserved unless stretch mode is explicitly selected.
-- Dynamic connectors remain attached when shapes move.
-- Chinese labels are preserved accurately.
-- Fast technical-bid flowchart output creates only the final `.vsdx` unless more formats are requested.

@@ -2,14 +2,26 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-把参考图片和流程图重建为可编辑的 Microsoft Visio `.vsdx` 文件。本 Fork 在原项目基础上增加 JSON 图表中间表示、自动视觉纠错、多页导出与更稳妥的文件写入流程。
+把截图、论文架构图和流程图重建为可编辑的 Microsoft Visio `.vsdx`。可以从图片自动生成 JSON 初稿，也可以直接修改校对好的 JSON 并重新绘制。
 
 原作者项目：[ayuanyuan666-cpu/visio-image-rebuilder](https://github.com/ayuanyuan666-cpu/visio-image-rebuilder)。此仓库保留原项目历史；改进记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 案例 · PID 数字孪生控制系统
+
+[下载可编辑 Visio 文件](examples/pid.vsdx) · [查看校对版 JSON](examples/pid.json) · [查看原图](examples/pid-source.png)
+
+| 参考原图 | 自动识别初稿 | 人工校对版 |
+| --- | --- | --- |
+| ![PID 系统原图](examples/pid-source.png) | ![从 PNG 自动生成的 Visio 预览](docs/images/pid-auto.png) | ![校对后的 Visio 预览](docs/images/pid-reviewed.png) |
+
+本次自动解析从 1012 × 1012 的原图中提取出 39 个框（含 5 个虚线分区、23 个圆角框）、19 条连线和 1 条虚线分隔线。两处 5G 文字都已识别，天线图标需要手工补绘。
+
+校对版补绘了天线，调整了排版，并将原图的 `paremeters` 更正为 `parameters`。文件包含 94 个原生形状，其中有 46 个带文字的形状和 19 条两端已连接的线。移动交换机时，连线端点和相邻拐点会跟随移动。
 
 ## 功能
 
 - 用 Visio 原生形状、文本和动态连接线重建图表，保持 `.vsdx` 可编辑。
-- 通过 JSON 描述画布、形状和连接线；先校验数据，再调用 Visio 绘制。
+- 用 JSON 设置虚线、圆角、双向箭头和任意折线路径，绘制前自动校验。
 - 对已有 JSON 和参考图执行有限的自动位置、矩形尺寸及纯色填充纠错。
 - 检查多页文档，按指定页面导出 PNG、SVG、PDF 和 PPTX。
 - 覆盖现有文件时先写入临时文件并校验；可选创建备份。
@@ -18,7 +30,7 @@
 
 - Windows 桌面版 Microsoft Visio：绘制、渲染及格式导出需要。
 - PowerShell 7.5 或更新版本：JSON 图表模式需要。
-- Python 和依赖包：自动视觉纠错需要。
+- 图片解析和视觉纠错需要 Python 及 `requirements.txt` 中的依赖。文字识别使用本机 Windows OCR 和相应语言包。
 - Microsoft PowerPoint：仅在导出 PPTX 时需要。
 
 ## 快速开始
@@ -30,22 +42,35 @@ git clone https://github.com/Luojqq/visio-image-rebuilder.git
 Set-Location visio-image-rebuilder
 ```
 
-生成可编辑的 Visio 文件和 PNG 预览（不需要 Python）：
+### 从图片自动生成初稿
+
+```powershell
+python -m pip install -r requirements.txt
+python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --render
+```
+
+使用全新的输出目录。程序在本机生成 `diagram.json`，加上 `--render` 会同时生成 `diagram.vsdx` 和 `diagram.png`。默认识别英文（`en-US`）。简体中文图片可加 `--language zh-CN`。使用 `--no-ocr` 仅提取几何结构，省略 `--render` 可在没有 Visio 的环境生成 JSON。
+
+解析器适合浅底、深色边框和水平或垂直连线的框图。请核对文字、箭头方向、分支和图标，尤其是线条相交或原图模糊的区域。
+
+### 用校对版 JSON 重绘
+
+已安装 Visio 和 PowerShell 7.5+ 即可运行这一步，无需 Python。
 
 ```powershell
 pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
-  -DiagramPath examples/flow.json `
-  -VsdxPath outputs/flow.vsdx `
+  -DiagramPath examples/pid.json `
+  -VsdxPath outputs/pid.vsdx `
   -ExportFormats png
 ```
 
-生成的 `outputs/flow.vsdx` 可以直接用 Visio 编辑，`outputs/flow.png` 用于下一步纠错。如果只需要 `.vsdx`，去掉 `-ExportFormats png`。默认等比例缩放并居中。
+生成的 `outputs/pid.vsdx` 可以直接用 Visio 编辑，`outputs/pid.png` 用于预览。如果只需要 `.vsdx`，去掉 `-ExportFormats png`。默认等比例缩放并居中。
 
 **重复运行时请换用新文件名。** 如果确实要重画已有文档，`-Overwrite -CreateBackup` 会备份原文件并清空重画指定页（默认为第一页）。导出的图片等同名文件会单独覆盖，建议使用新的导出目录。
 
 ## 用 JSON 描述图表
 
-复制 [flow.json](examples/flow.json) 后，可以直接修改文字、位置和颜色，无需改动绘图脚本。例如，下面的最小图表包含两个节点和一条随节点移动的动态连接线：
+复制 [pid.json](examples/pid.json) 后，可以直接修改文字、位置和颜色，无需改动绘图脚本。例如，下面的最小图表包含两个节点和一条随节点移动的动态连接线：
 
 ```json
 {
@@ -62,28 +87,22 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 - 使用 UTF-8，`canvas` 对应完整参考图。`bounds` 从左上角起算，依次为 `[左, 上, 宽, 高]`。宽高必须为正，形状不能超出画布。
 - `type` 支持 `rectangle`、`ellipse`、`text`。`fontSize` 和 `linePt` 的单位是磅。设为 `locked: true` 的节点会跳过纠错，在 Visio 中仍可编辑。
 - 节点 ID 不可重复，连线端点需与 ID 大小写一致，暂不支持自环。完整字段见 [JSON Schema](scripts/diagram.schema.json)。
+- `canvas.dpi` 用于将画布尺寸换算成英寸，未指定纸张宽高时生效。图片解析器默认使用 96。
+- 矩形用 `roundPx` 指定圆角半径。边框、连线和路径用 `dash` 选择 Visio 线型，1 为实线，2 为虚线。`beginArrow` 和 `arrow` 分别设置起点、终点箭头，0 表示无箭头。
+- 普通 `edges` 由 Visio 自动布线。要指定走线，可用 `fromAnchor`、`toAnchor` 设置节点内的相对坐标（左上角为 `[0,0]`，右侧中点为 `[1,0.5]`），用 `via` 按顺序列出画布上的拐点。指定走线后，未指定的锚点默认在节点中心。中间拐点保留原位，连接线不会自动避障。
+- 独立图标和分隔线用 `paths[].points` 指定至少两个画布坐标点。独立路径不会跟随节点。
 
 ## 自动视觉纠错
 
-纠错需要初始 JSON 和同一张图表对应的参考 PNG/JPEG。JSON 应先由使用者或 AI 根据参考图创建；纠错程序本身不做 OCR，也不会推断缺失节点或更改连线语义。
+用图片解析生成的自动初稿和原图运行纠错。若尚未安装依赖，请先执行 `python -m pip install -r requirements.txt`。
 
 ```powershell
-python -m pip install -r requirements.txt
-python scripts/visual_correct.py `
-  examples/shifted.json `
-  outputs/flow.png `
-  outputs/refined
+python scripts/visual_correct.py outputs/pid-auto/diagram.json examples/pid-source.png outputs/refined
 ```
 
-输出目录必须尚不存在。源 JSON 和参考图不会被覆盖。结果包括修正后的 `diagram.json`、可编辑 `diagram.vsdx`、`before.png`、`diagram.png`、差异图 `difference.png` 和 `report.json`。算法只尝试局部平移、矩形大小调整和均匀纯色填充，并在重新渲染后确认误差下降才接受修改。遮挡、重叠、小形状和不确定匹配会跳过或列入人工复核。
+请使用新目录。程序保留输入文件，输出修正后的 `diagram.json`、`diagram.vsdx`、`before.png`、`diagram.png`、差异图 `difference.png` 和 `report.json`。程序尝试局部平移、矩形尺寸和纯色填充调整，重新渲染后仅接受误差下降的修改。嵌套区域可能被跳过，文字、连线关系和缺失图标需要单独校对。
 
-示例用 [shifted.json](examples/shifted.json) 故意移动输入椭圆，并改变“模型分析”矩形的尺寸、位置和填充色。纠错结果如下：
-
-| 修正前 | 修正后 |
-| --- | --- |
-| ![错位的椭圆和矩形](docs/images/before.png) | ![位置及颜色修正后的流程图](docs/images/diagram.png) |
-
-此受控样例在 900 × 500 比较网格上的 RGB 平均绝对误差从 `3.20243` 降到 `0`；参考图和预览均由同一 Visio 安装渲染。该数值只描述此样例，不能代表其他图片的识别或纠错表现。即使像素误差为零，也应检查文字内容、连接关系和 `.vsdx` 中的可编辑形状。
+本次 PID 初稿在纠错前后的 RGB 平均绝对误差均为 11.53（0–255）。程序保留了初稿。上方的校对版由人工调整 JSON 后重新生成。
 
 ### 常见问题
 
@@ -97,7 +116,7 @@ python scripts/visual_correct.py `
 
 ```powershell
 pwsh -NoProfile -File scripts/visio_page_tools.ps1 `
-  -VsdxPath outputs/flow.vsdx `
+  -VsdxPath outputs/pid.vsdx `
   -InspectPackage
 ```
 

@@ -49,6 +49,12 @@ class VisualTests(unittest.TestCase):
         self.assertEqual(changes, [])
         self.assertEqual(review, ['n'])
 
+    def test_shrinking_below_corner_diameter_is_skipped(self):
+        self.node['roundPx'] = 30
+        reference = picture([94, 62, 118, 50])
+        _, changes, review = visual.propose(self.model, reference, self.preview, 20, False)
+        self.assertEqual((changes, review), ([], ['n']))
+
     def test_ambiguous_and_blank_matches(self):
         patch_image = np.zeros((40, 80), dtype=np.float32)
         patch_image[10:30, 12:28] = 100

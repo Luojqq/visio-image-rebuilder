@@ -8,17 +8,23 @@
       "type": "object", "additionalProperties": false, "required": ["width", "height"],
       "properties": {
         "width": {"type": "integer", "minimum": 1, "maximum": 100000},
+        "dpi": {"type": "number", "minimum": 1, "maximum": 2400},
         "height": {"type": "integer", "minimum": 1, "maximum": 100000}
       }
     },
     "nodes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/node"}},
-    "edges": {"type": "array", "items": {"$ref": "#/$defs/edge"}}
+    "edges": {"type": "array", "items": {"$ref": "#/$defs/edge"}},
+    "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}}
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"},
     "color": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"},
     "paint": {"anyOf": [{"$ref": "#/$defs/color"}, {"const": "none"}]},
     "points": {"type": "number", "exclusiveMinimum": 0, "maximum": 512},
+    "point": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 100000}},
+    "anchor": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 1}},
+    "dash": {"type": "integer", "minimum": 1, "maximum": 23},
+    "arrow": {"type": "integer", "enum": [0, 4, 5]},
     "node": {
       "type": "object", "additionalProperties": false, "required": ["id", "type", "bounds"],
       "properties": {
@@ -28,6 +34,10 @@
         "text": {"type": "string"}, "bold": {"type": "boolean"},
         "font": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[^\"\\\\\\u0000-\\u001f]+$"},
         "fontSize": {"$ref": "#/$defs/points"}, "textColor": {"$ref": "#/$defs/color"},
+        "lineSpacingPt": {"$ref": "#/$defs/points"},
+        "marginPt": {"type": "number", "minimum": 0, "maximum": 512},
+        "roundPx": {"type": "number", "minimum": 0, "maximum": 50000},
+        "dash": {"$ref": "#/$defs/dash"},
         "fill": {"$ref": "#/$defs/paint"}, "stroke": {"$ref": "#/$defs/paint"},
         "linePt": {"$ref": "#/$defs/points"}, "locked": {"type": "boolean"}
       }
@@ -37,7 +47,19 @@
       "properties": {
         "from": {"$ref": "#/$defs/id"}, "to": {"$ref": "#/$defs/id"},
         "stroke": {"$ref": "#/$defs/color"}, "linePt": {"$ref": "#/$defs/points"},
-        "arrow": {"type": "integer", "enum": [0, 4, 5]}
+        "arrow": {"$ref": "#/$defs/arrow"}, "beginArrow": {"$ref": "#/$defs/arrow"},
+        "dash": {"$ref": "#/$defs/dash"},
+        "fromAnchor": {"$ref": "#/$defs/anchor"}, "toAnchor": {"$ref": "#/$defs/anchor"},
+        "via": {"type": "array", "items": {"$ref": "#/$defs/point"}}
+      }
+    },
+    "path": {
+      "type": "object", "additionalProperties": false, "required": ["points"],
+      "properties": {
+        "points": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/point"}},
+        "stroke": {"$ref": "#/$defs/color"}, "linePt": {"$ref": "#/$defs/points"},
+        "dash": {"$ref": "#/$defs/dash"},
+        "arrow": {"$ref": "#/$defs/arrow"}, "beginArrow": {"$ref": "#/$defs/arrow"}
       }
     }
   }

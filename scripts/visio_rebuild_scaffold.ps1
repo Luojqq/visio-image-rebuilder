@@ -35,6 +35,10 @@ if ($DiagramPath) {
     $diagram = Read-VisioDiagram $DiagramPath
     $RefW = $diagram.canvas.width
     $RefH = $diagram.canvas.height
+    if (!$PSBoundParameters.ContainsKey('PageW') -and !$PSBoundParameters.ContainsKey('PageH') -and $diagram.canvas.dpi) {
+        $PageW = $RefW / $diagram.canvas.dpi
+        $PageH = $RefH / $diagram.canvas.dpi
+    }
 }
 
 foreach ($value in $PageW,$PageH,$RefW,$RefH) {
@@ -307,7 +311,7 @@ try {
     $report = Get-VisioPageReport $stage $PageIndex
     if (!$report.ShapeCount) { throw 'Visio saved an empty page.' }
     if ($diagram -and ($report.BoundConnectors -ne $diagram.edges.Count -or
-        $report.ShapeCount -ne ($diagram.nodes.Count + $diagram.edges.Count))) {
+        $report.ShapeCount -ne ($diagram.nodes.Count + $diagram.edges.Count + $diagram.paths.Count))) {
         throw 'Saved shapes or bound connectors differ from the JSON diagram.'
     }
     if ($report.PartialConnectors) { Write-Warning "Page $PageIndex has partially bound connectors." }

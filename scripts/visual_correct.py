@@ -133,6 +133,7 @@ def propose(diagram, reference, preview, radius, recolor):
             shifted = bounds + [*shift, 0, 0]
         nx, ny, nw, nh = shifted
         if (min(nx, ny) < 0 or nx + nw > width or ny + nh > height or
+                2 * node.get('roundPx', 0) > min(nw / scale[0], nh / scale[1]) or
                 not (0.7*w <= nw <= 1.3*w and 0.7*h <= nh <= 1.3*h) or
                 any(intersects(shifted, np.array(other['bounds']) * scale)
                     for other in result['nodes'] if other is not node)):
@@ -168,7 +169,7 @@ def correct(model, source, output, rounds=3, radius=32, recolor=True):
         best = Path(temp) / 'initial'
         render(diagram, best)
         canvas = diagram['canvas']
-        ratio = min(1, 2048 / max(canvas.values()))
+        ratio = min(1, 2048 / max(canvas['width'], canvas['height']))
         size = tuple(round(canvas[key] * ratio) for key in ('width', 'height'))
         if min(size) < 16:
             raise ValueError('Canvas too narrow for visual correction.')

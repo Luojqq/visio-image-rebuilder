@@ -1,0 +1,1139 @@
+{
+  "version": 1,
+  "canvas": {
+    "width": 1012,
+    "height": 1012,
+    "dpi": 96
+  },
+  "nodes": [
+    {
+      "id": "cloud",
+      "type": "rectangle",
+      "bounds": [423, 24, 458, 207.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "dash": 2
+    },
+    {
+      "id": "cloudTitle",
+      "type": "text",
+      "bounds": [424, 27.7, 456, 37],
+      "text": "Cloud: cloud-end collaborative digital twin system of PID\ncontrol process",
+      "font": "Times New Roman",
+      "fontSize": 13.18,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.18,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "ai",
+      "type": "rectangle",
+      "bounds": [432, 62, 259, 151],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none"
+    },
+    {
+      "id": "aiTitle",
+      "type": "text",
+      "bounds": [432, 66.7, 259, 24],
+      "text": "AI computing platform",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "twin",
+      "type": "rectangle",
+      "bounds": [444, 96, 112.5, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Cloud digital\ntwin model",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "evaluation",
+      "type": "rectangle",
+      "bounds": [568.5, 96, 112.5, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Evaluation of\nmodels",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "tuning",
+      "type": "rectangle",
+      "bounds": [444, 156.5, 112.5, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Self-tuning\nmechanism",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "performance",
+      "type": "rectangle",
+      "bounds": [568.5, 156.5, 112.5, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Evaluation of\ncontrol\nperformance",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "server",
+      "type": "rectangle",
+      "bounds": [720.5, 62, 150, 151],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none"
+    },
+    {
+      "id": "serverTitle",
+      "type": "text",
+      "bounds": [721, 66.7, 150, 24],
+      "text": "Data server",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "storage",
+      "type": "rectangle",
+      "bounds": [739.5, 97, 112.5, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Data storage",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "processing",
+      "type": "rectangle",
+      "bounds": [739.5, 157.5, 112.5, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Data processing",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "vr",
+      "type": "rectangle",
+      "bounds": [122, 93.8, 277.5, 417],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "dash": 2
+    },
+    {
+      "id": "vrTitle",
+      "type": "text",
+      "bounds": [123, 95.7, 275, 37],
+      "text": "Edge: virtual reality visualization\nsystem",
+      "font": "Times New Roman",
+      "fontSize": 13.18,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.18,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "headset",
+      "type": "rectangle",
+      "bounds": [131.5, 138, 259, 155],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none"
+    },
+    {
+      "id": "headsetTitle",
+      "type": "text",
+      "bounds": [132, 141.7, 258, 37],
+      "text": "Virtual reality head display and\ninteraction device",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "interaction",
+      "type": "rectangle",
+      "bounds": [137, 178, 247.5, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Immersive human-computer\ninteraction",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "monitoring",
+      "type": "rectangle",
+      "bounds": [138.5, 236, 122, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Immersive control\nperformance\nmonitoring",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "immersive",
+      "type": "rectangle",
+      "bounds": [264.5, 236, 122, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Immersive PID\nparameter tuning",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "wifi",
+      "type": "text",
+      "bounds": [263, 308.7, 48, 23],
+      "text": "Wifi6",
+      "font": "Times New Roman",
+      "fontSize": 13.5,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.5,
+      "marginPt": 0
+    },
+    {
+      "id": "workstation",
+      "type": "rectangle",
+      "bounds": [132.7, 341.8, 259, 150.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none"
+    },
+    {
+      "id": "workstationTitle",
+      "type": "text",
+      "bounds": [133, 346.7, 258, 23],
+      "text": "Graphic workstation",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "scene",
+      "type": "rectangle",
+      "bounds": [144.3, 437.8, 122, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Construction of\nvirtual reality\nscene",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "exchange",
+      "type": "rectangle",
+      "bounds": [270.3, 435.3, 112.3, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Data exchange\nmechanism",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "edge",
+      "type": "rectangle",
+      "bounds": [421.8, 303.5, 456.5, 207.8],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "dash": 2
+    },
+    {
+      "id": "edgeTitle",
+      "type": "text",
+      "bounds": [423, 304.7, 481, 37],
+      "text": "Edge:  cloud-edge collaborative PID controller\nparameter tuning system",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "control",
+      "type": "rectangle",
+      "bounds": [434, 345, 278, 151],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none"
+    },
+    {
+      "id": "controlTitle",
+      "type": "text",
+      "bounds": [434, 345.7, 259, 24],
+      "text": "Edge control system",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "tuningScore",
+      "type": "rectangle",
+      "bounds": [439, 378.7, 122, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Evaluation Of\nPID tuning\nperformance",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "autonomous",
+      "type": "rectangle",
+      "bounds": [571.5, 378.7, 122, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "PID parameter\nautonomous\ntuning mechanism",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "algorithm",
+      "type": "rectangle",
+      "bounds": [440.2, 438.6, 122, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Intelligent\nalgorithm of PID\ntuning",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "edgeTwin",
+      "type": "rectangle",
+      "bounds": [571.5, 438.6, 122, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Edge digital twin\nmodel",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "edgePlc",
+      "type": "rectangle",
+      "bounds": [726.7, 344.2, 140.7, 150.7],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none"
+    },
+    {
+      "id": "edgePlcTitle",
+      "type": "text",
+      "bounds": [729, 345.7, 140, 37],
+      "text": "PLC\ncontrol system",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "edgePid",
+      "type": "rectangle",
+      "bounds": [743.2, 437.7, 112.3, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "PID control\nalgorithm",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "firewall",
+      "type": "rectangle",
+      "bounds": [405.5, 537.5, 122, 37],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "text": "Firewall",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "switch",
+      "type": "rectangle",
+      "bounds": [558, 537.5, 122.2, 37],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "text": "Switch",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "field",
+      "type": "text",
+      "bounds": [120, 608.7, 89, 43],
+      "text": "Industrial\nfield",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "fiveGUp",
+      "type": "text",
+      "bounds": [382, 640.7, 45, 23],
+      "text": "5G",
+      "font": "Times New Roman",
+      "fontSize": 13.5,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.5,
+      "marginPt": 0
+    },
+    {
+      "id": "fiveGDown",
+      "type": "text",
+      "bounds": [446, 718.7, 46, 23],
+      "text": "5G",
+      "font": "Times New Roman",
+      "fontSize": 13.5,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.5,
+      "marginPt": 0
+    },
+    {
+      "id": "sensors",
+      "type": "rectangle",
+      "bounds": [119.5, 765, 214.8, 114.6],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "dash": 2
+    },
+    {
+      "id": "sensorsTitle",
+      "type": "text",
+      "bounds": [120, 769.7, 214, 24],
+      "text": "Intelligent sensing device",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "drone",
+      "type": "rectangle",
+      "bounds": [130.5, 807.5, 91, 55.3],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Unmanned\naerial\nvehicle",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "camera",
+      "type": "rectangle",
+      "bounds": [226.7, 807.5, 98.5, 55.3],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Scanner and\nindustrial\ncamera",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "end",
+      "type": "rectangle",
+      "bounds": [527.5, 612, 363, 260.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "dash": 2
+    },
+    {
+      "id": "endTitle",
+      "type": "text",
+      "bounds": [530, 614.7, 360, 23],
+      "text": "End: actual operating control system",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "endSwitch",
+      "type": "rectangle",
+      "bounds": [650.7, 646.3, 122.2, 37],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "text": "Switch",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "tcpLeft",
+      "type": "text",
+      "bounds": [550, 643.7, 72, 23],
+      "text": "TCP/IP",
+      "font": "Times New Roman",
+      "fontSize": 13.5,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.5,
+      "marginPt": 0
+    },
+    {
+      "id": "tcpRight",
+      "type": "text",
+      "bounds": [780, 642.7, 71, 23],
+      "text": "TCP/IP",
+      "font": "Times New Roman",
+      "fontSize": 13.5,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.5,
+      "marginPt": 0
+    },
+    {
+      "id": "collector",
+      "type": "rectangle",
+      "bounds": [547.1, 705.5, 169, 150.7],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none"
+    },
+    {
+      "id": "collectorTitle",
+      "type": "text",
+      "bounds": [547, 709.7, 169, 37],
+      "text": "Data collection and\ntransmission device",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "parameters",
+      "type": "rectangle",
+      "bounds": [573.4, 746, 112.3, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Optimized PID\nparameters",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "collection",
+      "type": "rectangle",
+      "bounds": [573.4, 799.2, 112.3, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "Data collection",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "endPlc",
+      "type": "rectangle",
+      "bounds": [739, 706, 140.6, 150.8],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none"
+    },
+    {
+      "id": "endPlcTitle",
+      "type": "text",
+      "bounds": [739, 709.7, 146, 37],
+      "text": "PLC\ncontrol system",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0,
+      "bold": true
+    },
+    {
+      "id": "endPid",
+      "type": "rectangle",
+      "bounds": [755.5, 799.2, 112.3, 49.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 7,
+      "text": "PID control\nalgorithm",
+      "font": "Times New Roman",
+      "fontSize": 11.4,
+      "textColor": "#242021",
+      "lineSpacingPt": 11.4,
+      "marginPt": 0
+    },
+    {
+      "id": "bus",
+      "type": "text",
+      "bounds": [771, 908.7, 40, 18],
+      "text": "Bus",
+      "font": "Times New Roman",
+      "fontSize": 9.5,
+      "textColor": "#242021",
+      "lineSpacingPt": 9.5,
+      "marginPt": 0
+    },
+    {
+      "id": "factory",
+      "type": "rectangle",
+      "bounds": [119.5, 947.7, 112, 45.2],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 11,
+      "text": "Factory\nScenes",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0
+    },
+    {
+      "id": "production",
+      "type": "rectangle",
+      "bounds": [567, 947.7, 284.5, 45.4],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "fill": "none",
+      "roundPx": 11,
+      "text": "Production process",
+      "font": "Times New Roman",
+      "fontSize": 13.2,
+      "textColor": "#242021",
+      "lineSpacingPt": 13.2,
+      "marginPt": 0
+    },
+    {
+      "id": "antenna",
+      "type": "ellipse",
+      "bounds": [386.4, 738.4, 3.2, 3.2],
+      "stroke": "none",
+      "fill": "#242021"
+    },
+    {
+      "id": "cloudTap",
+      "type": "rectangle",
+      "bounds": [673.3, 238.5, 2, 2],
+      "fill": "none",
+      "stroke": "none",
+      "locked": true
+    },
+    {
+      "id": "controlTap",
+      "type": "rectangle",
+      "bounds": [564, 514.7, 2, 2],
+      "fill": "none",
+      "stroke": "none",
+      "locked": true
+    },
+    {
+      "id": "switchTap",
+      "type": "rectangle",
+      "bounds": [617.5, 514.7, 2, 2],
+      "fill": "none",
+      "stroke": "none",
+      "locked": true
+    },
+    {
+      "id": "uplink",
+      "type": "rectangle",
+      "bounds": [376.2, 726.5, 2, 2],
+      "fill": "none",
+      "stroke": "none",
+      "locked": true
+    },
+    {
+      "id": "downlink",
+      "type": "rectangle",
+      "bounds": [404.5, 754, 2, 2],
+      "fill": "none",
+      "stroke": "none",
+      "locked": true
+    }
+  ],
+  "edges": [
+    {
+      "from": "headset",
+      "to": "workstation",
+      "fromAnchor": [0.4973, 1],
+      "toAnchor": [0.4927, 0],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4,
+      "beginArrow": 4
+    },
+    {
+      "from": "cloudTap",
+      "to": "ai",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0.4915, 1],
+      "via": [
+        [559.3, 239.5]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "cloudTap",
+      "to": "server",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0.5253, 1],
+      "via": [
+        [799.3, 239.5]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "cloudTap",
+      "to": "switch",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [1, 0.5351],
+      "via": [
+        [674.3, 280],
+        [889.1, 280],
+        [889.1, 557.3]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "controlTap",
+      "to": "workstation",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0.5058, 1],
+      "via": [
+        [263.7, 515.7]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "controlTap",
+      "to": "control",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0.4712, 1],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "controlTap",
+      "to": "switchTap",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0.5, 0.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 0
+    },
+    {
+      "from": "switchTap",
+      "to": "edgePlc",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0.5437, 1],
+      "via": [
+        [803.2, 515.7]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "switchTap",
+      "to": "switch",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0.4951, 0],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "firewall",
+      "to": "switch",
+      "fromAnchor": [1, 0.5],
+      "toAnchor": [0, 0.5],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4,
+      "beginArrow": 4
+    },
+    {
+      "from": "sensors",
+      "to": "vr",
+      "fromAnchor": [0.4991, 0],
+      "toAnchor": [0.3773, 1],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "uplink",
+      "to": "firewall",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0, 0.5],
+      "via": [
+        [377.2, 556]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "downlink",
+      "to": "collector",
+      "fromAnchor": [0.5, 0.5],
+      "toAnchor": [0, 0.3285],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "collector",
+      "to": "endSwitch",
+      "fromAnchor": [0.3296, 0],
+      "toAnchor": [0, 0.5054],
+      "via": [
+        [602.8, 665]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4,
+      "beginArrow": 4
+    },
+    {
+      "from": "endSwitch",
+      "to": "endPlc",
+      "fromAnchor": [1, 0.5054],
+      "toAnchor": [0.5121, 0],
+      "via": [
+        [811, 665]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4,
+      "beginArrow": 4
+    },
+    {
+      "from": "end",
+      "to": "camera",
+      "fromAnchor": [0.2898, 1],
+      "toAnchor": [0.602, 1],
+      "via": [
+        [632.7, 918.3],
+        [286, 918.3]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "endPid",
+      "to": "production",
+      "fromAnchor": [0.5031, 1],
+      "toAnchor": [0.8612, 0],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4,
+      "beginArrow": 4
+    },
+    {
+      "from": "factory",
+      "to": "drone",
+      "fromAnchor": [0.5089, 0],
+      "toAnchor": [0.5055, 1],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    },
+    {
+      "from": "production",
+      "to": "camera",
+      "fromAnchor": [0, 0.5],
+      "toAnchor": [0.3635, 1],
+      "via": [
+        [262.5, 970.4]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "arrow": 4
+    }
+  ],
+  "paths": [
+    {
+      "points": [
+        [124, 593.8],
+        [892, 593.8]
+      ],
+      "dash": 2,
+      "stroke": "#242021",
+      "linePt": 0.72
+    },
+    {
+      "points": [
+        [388, 741],
+        [384, 759.7],
+        [392, 759.7],
+        [388, 741]
+      ],
+      "stroke": "#242021",
+      "linePt": 0.72
+    },
+    {
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "points": [
+        [386.0885, 737.6878],
+        [385.63, 738.1606],
+        [385.2857, 738.7222],
+        [385.0723, 739.3453],
+        [385, 740],
+        [385.0723, 740.6547],
+        [385.2857, 741.2778],
+        [385.63, 741.8394],
+        [386.0885, 742.3122]
+      ]
+    },
+    {
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "points": [
+        [389.9115, 737.6878],
+        [390.37, 738.1606],
+        [390.7143, 738.7222],
+        [390.9277, 739.3453],
+        [391, 740],
+        [390.9277, 740.6547],
+        [390.7143, 741.2778],
+        [390.37, 741.8394],
+        [389.9115, 742.3122]
+      ]
+    },
+    {
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "points": [
+        [384.8142, 736.1463],
+        [384.05, 736.9344],
+        [383.4762, 737.8703],
+        [383.1205, 738.9089],
+        [383, 740],
+        [383.1205, 741.0911],
+        [383.4762, 742.1297],
+        [384.05, 743.0656],
+        [384.8142, 743.8537]
+      ]
+    },
+    {
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "points": [
+        [391.1858, 736.1463],
+        [391.95, 736.9344],
+        [392.5238, 737.8703],
+        [392.8795, 738.9089],
+        [393, 740],
+        [392.8795, 741.0911],
+        [392.5238, 742.1297],
+        [391.95, 743.0656],
+        [391.1858, 743.8537]
+      ]
+    },
+    {
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "points": [
+        [383.5399, 734.6048],
+        [382.4701, 735.7082],
+        [381.6667, 737.0184],
+        [381.1687, 738.4724],
+        [381, 740],
+        [381.1687, 741.5276],
+        [381.6667, 742.9816],
+        [382.4701, 744.2918],
+        [383.5399, 745.3952]
+      ]
+    },
+    {
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "points": [
+        [392.4601, 734.6048],
+        [393.5299, 735.7082],
+        [394.3333, 737.0184],
+        [394.8313, 738.4724],
+        [395, 740],
+        [394.8313, 741.5276],
+        [394.3333, 742.9816],
+        [393.5299, 744.2918],
+        [392.4601, 745.3952]
+      ]
+    },
+    {
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "points": [
+        [382.2656, 733.0634],
+        [380.8901, 734.4819],
+        [379.8572, 736.1665],
+        [379.2169, 738.0359],
+        [379, 740],
+        [379.2169, 741.9641],
+        [379.8572, 743.8335],
+        [380.8901, 745.5181],
+        [382.2656, 746.9366]
+      ]
+    },
+    {
+      "stroke": "#242021",
+      "linePt": 0.72,
+      "points": [
+        [393.7344, 733.0634],
+        [395.1099, 734.4819],
+        [396.1428, 736.1665],
+        [396.7831, 738.0359],
+        [397, 740],
+        [396.7831, 741.9641],
+        [396.1428, 743.8335],
+        [395.1099, 745.5181],
+        [393.7344, 746.9366]
+      ]
+    }
+  ]
+}

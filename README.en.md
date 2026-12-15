@@ -2,11 +2,21 @@
 
 [简体中文](README.md) | English
 
-This fork of [ayuanyuan666-cpu/visio-image-rebuilder](https://github.com/ayuanyuan666-cpu/visio-image-rebuilder) adds JSON rendering, visual correction and safer file handling. See the [change log](CHANGELOG.md).
+This fork of [ayuanyuan666-cpu/visio-image-rebuilder](https://github.com/ayuanyuan666-cpu/visio-image-rebuilder) adds local image parsing, JSON rendering, visual correction and safer file handling. See the [change log](CHANGELOG.md).
 
 Codex skill for rebuilding reference images, screenshots, and existing diagrams into editable Microsoft Visio `.vsdx` files.
 
 This skill is especially tuned for Chinese technical-bid flowcharts: repeated supervision, procurement, schedule, QA/QC, change-management, and similar engineering workflow diagrams.
+
+## Example · PID digital twin control system
+
+[Download the editable Visio file](examples/pid.vsdx) · [Reviewed JSON](examples/pid.json) · [Source image](examples/pid-source.png)
+
+| Original | Automatic draft | Reviewed drawing |
+| --- | --- | --- |
+| ![PID reference](examples/pid-source.png) | ![Visio output from the image parser](docs/images/pid-auto.png) | ![Visio output from the reviewed JSON](docs/images/pid-reviewed.png) |
+
+The parser detected 39 boxes, including 5 dashed frames and 23 rounded rectangles, 19 connections and one dashed divider. It recovered both 5G labels but missed the antenna. The reviewed version adds the antenna, adjusts typography and corrects the source spelling `paremeters` to `parameters`. Its 94 native shapes include 46 shapes with editable text and 19 connectors glued at both ends.
 
 ## What It Does
 
@@ -37,35 +47,48 @@ If the screenshot style conflicts with this default profile, the agent should as
 
 ## JSON diagrams and visual correction
 
-The agent or author supplies the initial JSON after reading the reference. Edit [flow.json](examples/flow.json) to change labels, geometry and links without modifying PowerShell. Run commands from the project root with desktop Visio and PowerShell 7.5 or later. JSON rendering alone needs no Python.
+### Start from an image
+
+Run these commands from the project root. Use a new directory for each run.
+
+```powershell
+python -m pip install -r requirements.txt
+python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --render
+```
+
+The parser writes `diagram.json`. With `--render`, desktop Visio and PowerShell 7.5+ also produce `diagram.vsdx` and `diagram.png`. Local Windows OCR defaults to `en-US`. Select an installed language with `--language zh-CN` or use `--no-ocr` for geometry only. Omit `--render` to generate JSON without Visio.
+
+Use light backgrounds with dark borders and horizontal or vertical wires. Check labels, junctions, arrow directions and icons before delivery.
+
+### Render the reviewed JSON
+
+Edit [pid.json](examples/pid.json) to change labels, geometry and links. Rendering the reviewed file requires desktop Visio and PowerShell 7.5+ and works without Python.
 
 ```powershell
 pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
-  -DiagramPath examples/flow.json -VsdxPath outputs/flow.vsdx -ExportFormats png
+  -DiagramPath examples/pid.json -VsdxPath outputs/pid.vsdx -ExportFormats png
 ```
 
 Omit `-ExportFormats png` for a VSDX alone. JSON-mode PNG export includes the reference canvas margins. The temporary frame used for export is absent from the saved document.
 
 The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with literal Unicode labels. `canvas.width` and `canvas.height` are the reference dimensions. Each `bounds` array contains `[left, top, width, height]` in canvas units, measured from the top left. Each node has a unique `id` and a `type` of `rectangle`, `ellipse` or `text`. `text` nodes have no visible border or fill. Node order determines drawing order. `fill` and `stroke` accept `#RRGGBB` or `none`. `fontSize` and `linePt` use points. Each edge connects `from` and `to` node IDs with dynamic glue. `arrow` accepts 0, 4 or 5. `locked` excludes a node from correction while leaving it editable in Visio.
 
-### Reproduce the correction example
+- `canvas.dpi` sets the page dimensions in inches when both page overrides are omitted. The parser assumes 96 dpi.
+- `roundPx` sets a rectangle's corner radius. Use `dash` for the Visio line pattern (1 solid, 2 dashed), and `beginArrow` and `arrow` for the two ends.
+- An ordinary edge uses Visio routing. For an explicit route, specify `fromAnchor` and `toAnchor` as fractions of the node bounds from the top left, and `via` as an ordered list of bend points on the canvas. An omitted anchor on an explicit route defaults to the center. Aligned adjacent bends follow the endpoints. Interior bends stay fixed and explicit routes do not avoid obstacles automatically.
+- Use `paths[].points` for standalone polylines such as dividers and icons. These take at least two canvas points and have no glue.
 
-| Initial Visio render | After one accepted round |
-| --- | --- |
-| ![Offset input and incorrect model box](docs/images/before.png) | ![Aligned input and corrected blue model box](docs/images/diagram.png) |
-
-In this controlled example, both previews and the reference came from the same Visio installation. Mean absolute RGB error fell from 3.20243 to 0 on a 900 × 500 comparison grid. Other images, fonts and renderers can yield different results.
-
-Install the optional Python dependencies and use the PNG generated above. The [shifted example](examples/shifted.json) contains an offset ellipse and a misplaced rectangle with incorrect size and fill.
+### Refine the automatic draft
 
 ```powershell
-python -m pip install -r requirements.txt
-python scripts/visual_correct.py examples/shifted.json outputs/flow.png outputs/refined
+python scripts/visual_correct.py outputs/pid-auto/diagram.json examples/pid-source.png outputs/refined
 ```
 
 For a real diagram, replace the first two arguments with your initial JSON and a matching PNG or JPEG. Use a fresh directory for the third argument. The script leaves both inputs unchanged. The result contains `diagram.json`, `diagram.vsdx`, `before.png`, `diagram.png`, a 4x amplified grayscale residual `difference.png` and `report.json`. The report lists proposed edits, acceptance, review IDs, stopping reason and mean absolute RGB error on the 0 to 255 scale. Lower values indicate closer pixel agreement. Check text and connectivity separately.
 
 The script compares images on the JSON canvas with the long side capped at 2048 pixels. It rejects aspect ratios differing by more than 1.5%. The default search radius is 32 comparison pixels (`--radius 1..128`). It uses local edges for translation, long straight sides for rectangle resizing and uniform interior pixels for solid fills. Use `--keep-colors` to preserve the chosen palette. The script skips ambiguous matches, overlaps and very small nodes. It accepts a round only when a fresh render improves the overall error without worsening any changed node's comparison region. The default limit is three rounds (`--rounds 1..10`). The tool leaves text content and edge definitions unchanged. Cropped references, nested diagrams, missing shapes and OCR errors need manual or agent review.
+
+On this PID image the mean absolute RGB error stayed at 11.53 on a 0–255 scale. The tool retained the draft. The reviewed preview above comes from manual edits to the JSON.
 
 ### Verify the workflow
 
@@ -81,7 +104,7 @@ Omit `-WithVisio` to test the JSON schema and diagram constraints without Office
 - Windows.
 - Desktop Microsoft Visio for drawing and export.
 - PowerShell 7.5+ (`pwsh`) for JSON rendering and correction.
-- Python with NumPy and Pillow for correction and its integration test.
+- Python with NumPy and Pillow for correction. Image parsing also uses OpenCV and optionally Windows OCR.
 - Microsoft PowerPoint, only when PPTX export is requested.
 - Optional agent environment for interpreting screenshots.
 

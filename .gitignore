@@ -1,12 +1,13 @@
 # Generated Visio outputs
 *.vsdx
+!examples/pid.vsdx
 !*.skill.vsdx
 *.backup-*.vsdx
 
 # Optional exports and previews
 *.png
-!docs/images/before.png
-!docs/images/diagram.png
+!examples/pid-source.png
+!docs/images/pid-*.png
 *.svg
 *.pdf
 *.pptx

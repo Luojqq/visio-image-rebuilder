@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'scripts/visio_diagram.ps1')
 . (Join-Path $root 'scripts/visio_package.ps1')
-$example = Join-Path $root 'examples/flow.json'
+$example = Join-Path $root 'tests/fixtures/flow.json'
 $dir = [IO.Directory]::CreateTempSubdirectory('diagram-test-').FullName
 
 function Assert-InvalidDiagram([scriptblock]$Mutation, [string]$Pattern) {
@@ -28,6 +28,12 @@ try {
     Assert-InvalidDiagram { param($d) $d.nodes[1].bounds[0] = 900 } 'bounds'
     Assert-InvalidDiagram { param($d) $d.nodes[1].fill = 'invalid' } '.*'
     Assert-InvalidDiagram { param($d) $d.nodes[1].type = 'unknown' } '.*'
+    Assert-InvalidDiagram { param($d) $d.nodes[1] | Add-Member roundPx 500 } 'radius'
+    Assert-InvalidDiagram { param($d) $d.edges[0] | Add-Member fromAnchor @(1.1,0) } '.*'
+    Assert-InvalidDiagram { param($d) $d.edges[0] | Add-Member via @(, @(901,50)) } 'outside canvas'
+    Assert-InvalidDiagram { param($d) $d | Add-Member paths @(@{points=@(@(0,0),@(901,50))}) } 'outside canvas'
+    $pidModel = Join-Path $root 'examples/pid.json'
+    $reviewed = Read-VisioDiagram $pidModel
     Write-Output 'PASS: schema, bounds, unique ids and edge validation'
     if (!$WithVisio) { return }
 
@@ -35,7 +41,7 @@ try {
     & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') -DiagramPath $example `
         -VsdxPath (Join-Path $dir 'reference.vsdx') -PreviewPath $ref
     $output = Join-Path $dir 'result'
-    & python (Join-Path $root 'scripts/visual_correct.py') (Join-Path $root 'examples/shifted.json') $ref $output
+    & python (Join-Path $root 'scripts/visual_correct.py') (Join-Path $root 'tests/fixtures/shifted.json') $ref $output
     if ($LASTEXITCODE) { throw 'Correction failed.' }
     $report = Get-Content (Join-Path $output 'report.json') -Raw | ConvertFrom-Json
     if ($report.final_mae -ge $report.initial_mae) { throw 'No visual improvement.' }
@@ -54,6 +60,39 @@ try {
         throw 'Unexpected saved shapes, labels or connections.'
     }
     Write-Output 'PASS: JSON render, correction and saved package'
+
+    $drawing = Join-Path $dir 'pid.vsdx'
+    & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') -DiagramPath $pidModel -VsdxPath $drawing
+    $stats = Get-VisioPageReport $drawing
+    if ($stats.BoundConnectors -ne 19 -or $stats.PartialConnectors -or $stats.Labels.Count -ne 46) {
+        throw 'PID labels or glued edges missing.'
+    }
+    $app = New-Object -ComObject Visio.InvisibleApp
+    $doc = $null
+    try {
+        $doc = $app.Documents.Open($drawing)
+        $shapes = $doc.Pages.Item(1).Shapes
+        $target = $shapes.ItemU('node_switch')
+        $route = $shapes.ItemU('edge_4')
+        if ($route.RowCount(10) -ne 6 -or $shapes.ItemU('node_cloud').CellsU('LinePattern').ResultIU -ne 2 -or
+            $shapes.ItemU('node_twin').CellsU('Rounding').ResultIU -le 0 -or
+            $shapes.ItemU('edge_1').CellsU('BeginArrow').ResultIU -ne 4) { throw 'PID styles or route lost.' }
+        $start = $route.CellsU('BeginX').ResultIU
+        $end = $route.CellsU('EndY').ResultIU
+        $target.CellsU('PinY').ResultIU += 0.15
+        $x = $route.CellsU('Geometry1.X4').ResultIU
+        $y = $route.CellsU('Geometry1.Y4').ResultIU
+        $route.XYToPage($x, $y, [ref]$x, [ref]$y)
+        if ([Math]::Abs($route.CellsU('BeginX').ResultIU - $start) -gt 0.0001 -or
+            [Math]::Abs($route.CellsU('EndY').ResultIU - $end - 0.15) -gt 0.0001 -or
+            [Math]::Abs($y - $end - 0.15) -gt 0.0001 -or [Math]::Abs($x - 889.1 / $reviewed.canvas.dpi) -gt 0.0001) {
+            throw 'Moving switch broke the connection or its last bend.'
+        }
+        Write-Output 'PASS: PID styles, 19 bound connectors and an attached bend after moving the switch'
+    } finally {
+        if ($doc) { $doc.Saved = $true; $doc.Close() }
+        $app.Quit()
+    }
 } finally {
     $resolved = (Resolve-Path -LiteralPath $dir).ProviderPath
     if ($resolved -eq $dir -and (Split-Path -Parent $resolved) -eq [IO.Path]::GetTempPath().TrimEnd('\')) {

@@ -13,6 +13,16 @@ function Read-VisioDiagram([string]$Path) {
             throw "Invalid or out-of-canvas bounds for '$($node.id)'."
         }
         if ($node.type -eq 'text' -and [string]::IsNullOrWhiteSpace($node.text)) { throw "Missing text for '$($node.id)'." }
+        if ($node.roundPx -and ($node.type -ne 'rectangle' -or 2 * $node.roundPx -gt [Math]::Min([double]$w, [double]$h))) {
+            throw "Invalid corner radius for '$($node.id)'."
+        }
+    }
+    foreach ($item in $diagram.edges + $diagram.paths) {
+        foreach ($point in ($item.via ?? $item.points)) {
+            if ($point[0] -gt $diagram.canvas.width -or $point[1] -gt $diagram.canvas.height) {
+                throw 'Path point outside canvas.'
+            }
+        }
     }
     foreach ($edge in $diagram.edges) {
         foreach ($endpoint in $edge.from,$edge.to) {
@@ -29,6 +39,48 @@ function ConvertTo-VisioColor([string]$Hex) {
     return RGBF ($rgb -shr 16) (($rgb -shr 8) -band 255) ($rgb -band 255)
 }
 
+function New-VisioRoute($Spec, $From, $To) {
+    # GlueToPos uses bottom-left fractions. JSON uses top-left fractions.
+    $a = $Spec.fromAnchor ?? @(0.5, 0.5)
+    $b = $Spec.toAnchor ?? @(0.5, 0.5)
+    $wire = $script:Page.DrawLine(0, 0, 1, 0)
+    $wire.CellsU('BeginX').GlueToPos($From, $a[0], (1 - $a[1]))
+    $wire.CellsU('EndX').GlueToPos($To, $b[0], (1 - $b[1]))
+    # A single 1-D shape owns all bends. Rotate page coordinates back into
+    # its local frame whenever either end moves. Keep adjacent legs aligned.
+    $section = 10  # visSectionFirstComponent
+    for ($i = 0; $i -lt $Spec.via.Count; $i++) {
+        $x, $y = $Spec.via[$i]
+        $px = VX $x
+        $py = VY $y
+        $fx = "$px in"
+        $fy = "$py in"
+        foreach ($end in 'Begin','End') {
+            if (($end -eq 'Begin' -and $i -eq 0) -or ($end -eq 'End' -and $i -eq $Spec.via.Count - 1)) {
+                if ([Math]::Abs($wire.CellsU($end+'X').ResultIU - $px) -lt 0.01 * $script:scaleX) { $fx = $end+'X' }
+                if ([Math]::Abs($wire.CellsU($end+'Y').ResultIU - $py) -lt 0.01 * $script:scaleY) { $fy = $end+'Y' }
+            }
+        }
+        $row = $i + 2
+        $wire.AddRow($section, $row, 139) | Out-Null  # visTagLineTo
+        $dx = "($fx-BeginX)"
+        $dy = "($fy-BeginY)"
+        Set-Cell $wire "Geometry1.X$row" "$dx*COS(Angle)+$dy*SIN(Angle)"
+        Set-Cell $wire "Geometry1.Y$row" "$dy*COS(Angle)-$dx*SIN(Angle)"
+    }
+    return $wire
+}
+
+function Set-VisioLineStyle($Shape, $Spec, [int]$DefaultArrow) {
+    Set-Cell $Shape 'LinePattern' ($Spec.dash ?? 1)
+    Set-Cell $Shape 'LineColor' (ConvertTo-VisioColor ($Spec.stroke ?? '#00AAF0'))
+    Set-Cell $Shape 'LineWeight' "$($Spec.linePt ?? 1) pt"
+    Set-Cell $Shape 'BeginArrow' ($Spec.beginArrow ?? 0)
+    Set-Cell $Shape 'EndArrow' ($Spec.arrow ?? $DefaultArrow)
+    Set-Cell $Shape 'BeginArrowSize' '2'
+    Set-Cell $Shape 'EndArrowSize' '2'
+}
+
 function Draw-VisioDiagram($Diagram) {
     $shapes = @{}
     foreach ($node in $Diagram.nodes) {
@@ -37,8 +89,11 @@ function Draw-VisioDiagram($Diagram) {
         $line = ConvertTo-VisioColor ($node.stroke ?? '#00B0F0')
         $weight = $node.linePt ?? 1
         switch ($node.type) {
-            'rectangle' { $shape = RectTL $x $y $w $h -fill $fill -line $line -linePt $weight -roundPx 0 }
-            'ellipse' { $shape = OvalTL $x $y $w $h -fill $fill -line $line -linePt $weight }
+            'rectangle' { $shape = RectTL $x $y $w $h -fill $fill -line $line -linePt $weight -roundPx $node.roundPx -dash ($node.dash ?? 1) }
+            'ellipse' {
+                $shape = OvalTL $x $y $w $h -fill $fill -line $line -linePt $weight
+                if ($line -ne 'none' -and $node.dash) { Set-Cell $shape 'LinePattern' $node.dash }
+            }
             'text' { $shape = RectTL $x $y $w $h -line 'none' -roundPx 0 }
         }
         $shape.NameU = 'node_' + $node.id
@@ -47,11 +102,27 @@ function Draw-VisioDiagram($Diagram) {
             $color = ConvertTo-VisioColor ($node.textColor ?? '#111111')
             Set-Text $shape $node.text ($node.fontSize ?? 12) $color ([bool]$node.bold) -fontFormula $font
             Set-Cell $shape 'Char.AsianFont' $font
+            if ($node.lineSpacingPt) { Set-Cell $shape 'Para.SpLine' "$($node.lineSpacingPt) pt" }
+            if ($null -ne $node.marginPt) {
+                foreach ($side in 'Left','Right','Top','Bottom') { Set-Cell $shape ($side+'Margin') "$($node.marginPt) pt" }
+            }
         }
         $shapes[$node.id] = $shape
     }
+    foreach ($path in $Diagram.paths) {
+        $coords = [double[]]@(foreach ($p in $path.points) { VX $p[0]; VY $p[1] })
+        $line = $script:Page.DrawPolyline($coords, 0)
+        Set-Cell $line 'FillPattern' '0'
+        Set-VisioLineStyle $line $path 0
+    }
+    $index = 0
     foreach ($edge in $Diagram.edges) {
-        $color = ConvertTo-VisioColor ($edge.stroke ?? '#00AAF0')
-        Connect-VisioShapes $shapes[$edge.from] $shapes[$edge.to] $color ($edge.linePt ?? 1) ($edge.arrow ?? 5) | Out-Null
+        if ($edge.fromAnchor -or $edge.toAnchor -or $edge.via.Count) {
+            $wire = New-VisioRoute $edge $shapes[$edge.from] $shapes[$edge.to]
+        } else {
+            $wire = Connect-VisioShapes $shapes[$edge.from] $shapes[$edge.to]
+        }
+        $wire.NameU = 'edge_' + (++$index)
+        Set-VisioLineStyle $wire $edge 5
     }
 }

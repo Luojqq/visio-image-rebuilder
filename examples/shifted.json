@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "canvas": {"width": 900, "height": 500},
+  "nodes": [
+    {"id": "title", "type": "text", "bounds": [150, 40, 600, 58], "text": "Analysis workflow", "bold": true, "font": "Arial", "fontSize": 18, "locked": true},
+    {"id": "source", "type": "ellipse", "bounds": [55, 188, 200, 100], "text": "Input", "fill": "#CDEBE2", "stroke": "#177568"},
+    {"id": "model", "type": "rectangle", "bounds": [364, 218, 204, 90], "text": "模型分析", "fill": "#FFDCCE", "stroke": "#346DA3"},
+    {"id": "result", "type": "ellipse", "bounds": [660, 200, 200, 100], "text": "Output", "fill": "#FFE1C9", "stroke": "#AA5522"}
+  ],
+  "edges": [
+    {"from": "source", "to": "model", "stroke": "#374151"},
+    {"from": "model", "to": "result", "stroke": "#374151"}
+  ]
+}

@@ -5,11 +5,14 @@
 
 # Optional exports and previews
 *.png
+!docs/images/before.png
+!docs/images/diagram.png
 *.svg
 *.pdf
 *.pptx
 
 # Local work directories
+__pycache__/
 outputs/
 exports/
 work/

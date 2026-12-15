@@ -1,9 +1,13 @@
 $script:VisioExportSupportedFormats = @('png', 'svg', 'pdf', 'pptx')
 
 function Normalize-VisioExportFormats {
-    param([string[]]$Formats)
+    param([string[]]$Formats, [string]$PreviewPath)
 
     $normalized = New-Object System.Collections.Generic.List[string]
+    if ($PreviewPath) {
+        if ([IO.Path]::GetExtension($PreviewPath) -ne '.png') { throw 'PreviewPath must end in .png.' }
+        $normalized.Add('png')
+    }
     foreach ($formatGroup in $Formats) {
         if (-not $formatGroup) { continue }
         foreach ($format in ($formatGroup -split ',')) {
@@ -34,7 +38,7 @@ function Resolve-VisioExportPath {
     )
 
     if ($Format -eq 'png' -and $PreviewPath) {
-        return [IO.Path]::GetFullPath($PreviewPath)
+        return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PreviewPath)
     }
 
     if (-not $OutputDir) {
@@ -43,11 +47,11 @@ function Resolve-VisioExportPath {
     if (-not $OutputBaseName) {
         $OutputBaseName = [IO.Path]::GetFileNameWithoutExtension($SourcePath)
     }
-    if (-not (Test-Path -LiteralPath $OutputDir)) {
-        New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+    if ($OutputBaseName.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+        throw 'OutputBaseName must be a file name without a directory.'
     }
-
-    return [IO.Path]::GetFullPath((Join-Path $OutputDir "$OutputBaseName.$Format"))
+    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
+    return [IO.Path]::Combine($dir, "$OutputBaseName.$Format")
 }
 
 function Export-VisioPdf {
@@ -56,7 +60,8 @@ function Export-VisioPdf {
         $Document,
 
         [Parameter(Mandatory=$true)]
-        [string]$OutPath
+        [string]$OutPath,
+        [int]$PageIndex = 1
     )
 
     $dir = Split-Path -Parent $OutPath
@@ -65,8 +70,8 @@ function Export-VisioPdf {
     }
 
     try {
-        # 1 = PDF, 1 = print quality, 0 = all pages. Numeric constants avoid requiring Visio interop assemblies.
-        $Document.ExportAsFixedFormat(1, $OutPath, 1, 0)
+        # PDF, print quality, visPrintFromTo, first and last page.
+        $Document.ExportAsFixedFormat(1, $OutPath, 1, 1, $PageIndex, $PageIndex)
     } catch {
         throw "PDF export failed: $($_.Exception.Message)"
     }
@@ -103,8 +108,7 @@ function Export-VisioPptx {
             throw "PowerPoint COM is required for PPTX export: $($_.Exception.Message)"
         }
 
-        $powerPoint.Visible = $true
-        $presentation = $powerPoint.Presentations.Add()
+        $presentation = $powerPoint.Presentations.Add(0)
         $presentation.PageSetup.SlideWidth = $pageWidthPt
         $presentation.PageSetup.SlideHeight = $pageHeightPt
 
@@ -116,14 +120,14 @@ function Export-VisioPptx {
         throw "PPTX export failed: $($_.Exception.Message)"
     } finally {
         if ($presentation -ne $null) {
-            try { $presentation.Close() } catch {}
+            try {
+                $presentation.Saved = -1
+                $presentation.Close()
+            } catch { Write-Warning $_.Exception.Message }
         }
-        if ($powerPoint -ne $null) {
-            try { $powerPoint.Quit() } catch {}
-        }
-        if (Test-Path -LiteralPath $scratch) {
-            Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
-        }
+        # PowerPoint may share the user's application instance. Close only our deck.
+        if ([IO.File]::Exists($svgPath)) { [IO.File]::Delete($svgPath) }
+        [IO.Directory]::Delete($scratch)
     }
 }
 
@@ -144,17 +148,26 @@ function Export-VisioPageFormats {
         [string]$PreviewPath
     )
 
-    $formatsToExport = Normalize-VisioExportFormats $Formats
+    $formatsToExport = Normalize-VisioExportFormats $Formats $PreviewPath
     foreach ($format in $formatsToExport) {
         $outPath = Resolve-VisioExportPath -SourcePath $SourcePath -Format $format -OutputDir $OutputDir -OutputBaseName $OutputBaseName -PreviewPath $PreviewPath
-        switch ($format) {
-            'png' { $Page.Export($outPath) }
-            'svg' { $Page.Export($outPath) }
-            'pdf' { Export-VisioPdf -Document $Document -OutPath $outPath }
-            'pptx' { Export-VisioPptx -Page $Page -OutPath $outPath }
+        $dir = [IO.Path]::GetDirectoryName($outPath)
+        [IO.Directory]::CreateDirectory($dir) | Out-Null
+        $temp = Join-Path $dir ("export-" + [guid]::NewGuid().ToString('N') + ".$format")
+        try {
+            switch ($format) {
+                'png' { $Page.Export($temp) }
+                'svg' { $Page.Export($temp) }
+                'pdf' { Export-VisioPdf -Document $Document -OutPath $temp -PageIndex $Page.Index }
+                'pptx' { Export-VisioPptx -Page $Page -OutPath $temp }
+            }
+            $bytes = (Get-Item -LiteralPath $temp -ErrorAction Stop).Length
+            if (!$bytes) { throw "Empty $format export for $outPath" }
+            if ([IO.File]::Exists($outPath)) { [IO.File]::Replace($temp, $outPath, [NullString]::Value) }
+            else { [IO.File]::Move($temp, $outPath) }
+        } finally {
+            if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
         }
-
-        $bytes = (Get-Item -LiteralPath $outPath).Length
         Write-Output ("{0}: {1} ({2} bytes)" -f $format.ToUpperInvariant(), $outPath, $bytes)
     }
 }
@@ -175,17 +188,14 @@ function Export-VisioDocumentFormats {
     $visio = $null
     $doc = $null
     try {
-        $visio = New-Object -ComObject Visio.Application
-        $visio.Visible = [bool]$Visible
-        $doc = $visio.Documents.Open($VsdxPath)
+        $visio = New-Object -ComObject Visio.InvisibleApp
+        if ($Visible) { $visio.Visible = $true }
+        $doc = $visio.Documents.OpenEx($VsdxPath, 2) # visOpenRO
+        if ($PageIndex -lt 1 -or $PageIndex -gt $doc.Pages.Count) { throw "Page $PageIndex does not exist." }
         $page = $doc.Pages.Item($PageIndex)
         Export-VisioPageFormats -Document $doc -Page $page -SourcePath $VsdxPath -Formats $Formats -OutputDir $OutputDir -OutputBaseName $OutputBaseName -PreviewPath $PreviewPath
     } finally {
-        if ($doc -ne $null) {
-            try { $doc.Close() } catch {}
-        }
-        if ($visio -ne $null) {
-            try { $visio.Quit() } catch {}
-        }
+        try { if ($doc) { $doc.Close() } }
+        finally { if ($visio) { $visio.Quit() } }
     }
 }

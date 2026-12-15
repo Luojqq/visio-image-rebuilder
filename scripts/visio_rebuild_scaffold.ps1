@@ -14,14 +14,49 @@ param(
     [string]$OutputDir,
     [string]$OutputBaseName,
 
-    [switch]$CreateBackup
+    [switch]$CreateBackup,
+    [switch]$Overwrite,
+    [ValidateRange(1,2147483647)][int]$PageIndex = 1,
+    [ValidateSet('Fit','Stretch')][string]$ScaleMode = 'Fit',
+    [string]$DiagramPath
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'visio_export_formats.ps1')
+. (Join-Path $PSScriptRoot 'visio_package.ps1')
 
-function VX([double]$x) { $script:PageW * $x / $script:RefW }
-function VY([double]$y) { $script:PageH - ($script:PageH * $y / $script:RefH) }
+$diagram = $null
+if ($DiagramPath) {
+    if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Use pwsh 7.5+ for -DiagramPath.' }
+    if ($PSBoundParameters.ContainsKey('RefW') -or $PSBoundParameters.ContainsKey('RefH')) {
+        throw 'Use canvas.width and canvas.height in JSON instead of RefW and RefH.'
+    }
+    . (Join-Path $PSScriptRoot 'visio_diagram.ps1')
+    $diagram = Read-VisioDiagram $DiagramPath
+    $RefW = $diagram.canvas.width
+    $RefH = $diagram.canvas.height
+}
+
+foreach ($value in $PageW,$PageH,$RefW,$RefH) {
+    if (-not ($value -gt 0) -or [double]::IsInfinity($value)) {
+        throw 'Page and reference dimensions must be finite and positive.'
+    }
+}
+$scaleX = $PageW / $RefW
+$scaleY = $PageH / $RefH
+if ($ScaleMode -eq 'Fit') {
+    $scaleX = $scaleY = [Math]::Min($scaleX, $scaleY)
+}
+$offsetX = ($PageW - $RefW * $scaleX) / 2
+$offsetY = ($PageH - $RefH * $scaleY) / 2
+function VX([double]$x) { $script:offsetX + $x * $script:scaleX }
+function VY([double]$y) { $script:PageH - $script:offsetY - $y * $script:scaleY }
+function Assert-CanvasBounds([double]$x, [double]$y, [double]$w = 0, [double]$h = 0) {
+    if (-not ($x -ge 0 -and $y -ge 0 -and $w -ge 0 -and $h -ge 0 -and
+        $x + $w -le $script:RefW + 1e-8 -and $y + $h -le $script:RefH + 1e-8)) {
+        throw "Geometry ($x, $y, $w, $h) outside reference bounds ($script:RefW x $script:RefH)."
+    }
+}
 function RGBF([int]$r, [int]$g, [int]$b) { "RGB($r,$g,$b)" }
 function UE([string]$text) {
     return [regex]::Replace($text, '\\u([0-9A-Fa-f]{4})', {
@@ -49,7 +84,9 @@ $C = @{
 }
 
 function Set-Cell($shape, [string]$cell, [string]$formula) {
-    try { $shape.CellsU($cell).FormulaU = $formula } catch {}
+    try { $shape.CellsU($cell).FormulaU = $formula } catch {
+        throw "Shape $($shape.ID), cell $cell, formula '$formula': $($_.Exception.Message)"
+    }
 }
 
 function Style-Shape($shape, [string]$fill, [string]$line, [double]$linePt = 0.8, [int]$dash = 1, [double]$roundPx = 0) {
@@ -67,7 +104,7 @@ function Style-Shape($shape, [string]$fill, [string]$line, [double]$linePt = 0.8
         Set-Cell $shape 'LineWeight' "$linePt pt"
     }
     if ($roundPx -gt 0) {
-        Set-Cell $shape 'Rounding' ((VX $roundPx).ToString([Globalization.CultureInfo]::InvariantCulture) + ' in')
+        Set-Cell $shape 'Rounding' "$($roundPx * $script:scaleX) in"
     }
 }
 
@@ -82,16 +119,18 @@ function Set-Text($shape, [string]$text, [double]$size = 10, [string]$color = $C
     Set-Cell $shape 'Char.Style' ([string]$style)
     Set-Cell $shape 'Para.HorzAlign' ([string]$align)
     Set-Cell $shape 'VerticalAlign' '1'
-    foreach ($m in 'TxtMarginLeft','TxtMarginRight','TxtMarginTop','TxtMarginBottom') {
+    foreach ($m in 'LeftMargin','RightMargin','TopMargin','BottomMargin') {
         Set-Cell $shape $m '1 pt'
     }
 }
 
 function Set-CjkText($shape, [string]$text, [double]$size = 12, [string]$color = $C.Black, [int]$align = 1) {
     Set-Text $shape $text $size $color $false $false $align 'FONT("SimSun")'
+    Set-Cell $shape 'Char.AsianFont' 'FONT("SimSun")'
 }
 
 function RectTL([double]$x, [double]$y, [double]$w, [double]$h, [string]$text = '', [string]$fill = 'none', [string]$line = $C.Black, [double]$size = 10, [bool]$bold = $false, [double]$linePt = 0.8, [int]$dash = 1, [double]$roundPx = 6) {
+    Assert-CanvasBounds $x $y $w $h
     $s = $script:Page.DrawRectangle((VX $x), (VY ($y + $h)), (VX ($x + $w)), (VY $y))
     Style-Shape $s $fill $line $linePt $dash $roundPx
     if ($text -ne '') { Set-Text $s $text $size $C.Black $bold }
@@ -105,6 +144,7 @@ function TextTL([double]$x, [double]$y, [double]$w, [double]$h, [string]$text, [
 }
 
 function OvalTL([double]$x, [double]$y, [double]$w, [double]$h, [string]$text = '', [string]$fill = $C.White, [string]$line = $C.Black, [double]$size = 8, [bool]$bold = $false, [double]$linePt = 0.8) {
+    Assert-CanvasBounds $x $y $w $h
     $s = $script:Page.DrawOval((VX $x), (VY ($y + $h)), (VX ($x + $w)), (VY $y))
     Style-Shape $s $fill $line $linePt 1 0
     if ($text -ne '') { Set-Text $s $text $size $C.Black $bold }
@@ -112,6 +152,8 @@ function OvalTL([double]$x, [double]$y, [double]$w, [double]$h, [string]$text = 
 }
 
 function LineTL([double]$x1, [double]$y1, [double]$x2, [double]$y2, [string]$color = $C.Black, [double]$linePt = 0.8, [bool]$arrowEnd = $false, [bool]$arrowBegin = $false, [int]$dash = 1) {
+    Assert-CanvasBounds $x1 $y1
+    Assert-CanvasBounds $x2 $y2
     $s = $script:Page.DrawLine((VX $x1), (VY $y1), (VX $x2), (VY $y2))
     Set-Cell $s 'LineColor' $color
     Set-Cell $s 'LineWeight' "$linePt pt"
@@ -119,6 +161,17 @@ function LineTL([double]$x1, [double]$y1, [double]$x2, [double]$y2, [string]$col
     if ($arrowEnd) { Set-Cell $s 'EndArrow' '4' }
     if ($arrowBegin) { Set-Cell $s 'BeginArrow' '4' }
     return $s
+}
+
+function Connect-VisioShapes($From, $To, [string]$Color = $C.TechBidArrow, [double]$LinePt = 1, [int]$Arrow = 5) {
+    $edge = $script:Page.Drop($script:Page.Application.ConnectorToolDataObject, 0, 0)
+    $edge.CellsU('BeginX').GlueTo($From.CellsU('PinX'))
+    $edge.CellsU('EndX').GlueTo($To.CellsU('PinX'))
+    Set-Cell $edge 'LineColor' $Color
+    Set-Cell $edge 'LineWeight' "$LinePt pt"
+    Set-Cell $edge 'EndArrow' "$Arrow"
+    Set-Cell $edge 'EndArrowSize' '2'
+    return $edge
 }
 
 function TechBidRectTL([double]$x, [double]$y, [double]$w, [double]$h, [string]$text = '', [double]$size = 12, [double]$roundPx = 0) {
@@ -181,115 +234,98 @@ function LineRel([double]$x0, [double]$y0, [double]$w0, [double]$h0, [double]$u1
 }
 
 function Draw-ReferenceFigure {
-    # Replace this with the task-specific drawing code.
-    # Keep the order: panels -> main flow -> text boxes -> repeated motifs -> annotations.
-    # For complex panels, calibrate the panel bounds and draw internals with RectRel/TextRel/LineRel.
-    RectTL 20 60 180 220 'Input Sequence' $C.BlueSoft $C.Blue 11 $true 1.0 1 8 | Out-Null
-    $panelX = 260.0
-    $panelY = 60.0
-    $panelW = 220.0
-    $panelH = 220.0
-    RectTL $panelX $panelY $panelW $panelH 'Block 1' $C.White $C.Blue 10 $true 1.0 1 8 | Out-Null
-    RectRel $panelX $panelY $panelW $panelH 0.14 0.25 0.72 0.16 'Module A' $C.PurpleSoft $C.Purple 11 $true 0.8 1 5 | Out-Null
-    LineTL 200 170 260 170 $C.Black 1.0 $true | Out-Null
-    LineTL 480 170 570 170 $C.Black 1.0 $true | Out-Null
-    RectTL 570 90 250 160 'Processing' $C.GreenSoft $C.Green 11 $true 1.0 1 8 | Out-Null
-    LineTL 820 170 880 170 $C.Black 1.0 $true | Out-Null
-    RectTL 880 90 240 160 'Output' $C.OrangeSoft $C.Orange 11 $true 1.0 1 8 | Out-Null
-    TextTL 600 20 360 28 'Repeated Processing Stage' 13 $C.Blue $true | Out-Null
+    # Replace this example with the task-specific drawing code.
+    $labels = @((UE '\u63d0\u4ea4\u7533\u8bf7'), (UE '\u8d44\u6599\u5ba1\u6838'), (UE '\u786e\u8ba4\u5f52\u6863'))
+    $previous = $null
+    for ($i = 0; $i -lt $labels.Count; $i++) {
+        $node = TechBidRectTL ($RefW * 0.32) ($RefH * (0.08 + 0.36 * $i)) ($RefW * 0.36) ($RefH * 0.12) $labels[$i]
+        if ($previous) { Connect-VisioShapes $previous $node | Out-Null }
+        $previous = $node
+    }
 }
 
-function Ensure-BlankVsdx([string]$path) {
-    if (Test-Path -LiteralPath $path) {
-        Write-Output "Source exists: $path"
-        return
-    }
-
-    $dir = Split-Path -Parent $path
-    if ($dir) {
-        New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    }
-
-    $visio = $null
+function Write-VisioDrawing([string]$Path, [bool]$Existing) {
+    $app = New-Object -ComObject Visio.InvisibleApp
     $doc = $null
     try {
-        $visio = New-Object -ComObject Visio.Application
-        $visio.Visible = $false
-        $doc = $visio.Documents.Add('')
-        $doc.SaveAs($path)
-        Write-Output "Created blank source: $path"
-    } finally {
-        if ($doc -ne $null) {
+        if ($Existing) { $doc = $app.Documents.Open($Path) }
+        else { $doc = $app.Documents.Add('') }
+        if ($PageIndex -gt $doc.Pages.Count) { throw "Page $PageIndex does not exist." }
+        $script:Page = $doc.Pages.Item($PageIndex)
+        $script:Page.AutoSize = $false
+        Set-Cell $script:Page.PageSheet 'PageWidth' "$PageW in"
+        Set-Cell $script:Page.PageSheet 'PageHeight' "$PageH in"
+        while ($script:Page.Shapes.Count -gt 0) {
+            $before = $script:Page.Shapes.Count
+            $script:Page.Shapes.Item(1).Delete() | Out-Null
+            if ($before -eq $script:Page.Shapes.Count) { throw "Cannot clear page $PageIndex." }
+        }
+        if ($diagram) { Draw-VisioDiagram $diagram }
+        else { Draw-ReferenceFigure }
+        if (!$script:Page.Shapes.Count) { throw 'Drawing produced an empty page.' }
+        if ($Existing) { $doc.Save() | Out-Null }
+        else { $doc.SaveAs($Path) | Out-Null }
+        if ($diagram -and $formats -contains 'png') {
+            # Page.Export crops to drawing bounds. The temporary frame is never saved.
+            $frame = RectTL 0 0 $RefW $RefH -fill 'none' -line $C.White -linePt 0.01 -roundPx 0
             try {
+                Export-VisioPageFormats -Document $doc -Page $script:Page -SourcePath $VsdxPath `
+                    -Formats png -OutputDir $OutputDir -OutputBaseName $OutputBaseName -PreviewPath $PreviewPath
+            } finally { $frame.Delete() | Out-Null }
+            $formats = @($formats | Where-Object { $_ -ne 'png' })
+        }
+        if ($formats.Count) {
+            Export-VisioPageFormats -Document $doc -Page $script:Page -SourcePath $VsdxPath `
+                -Formats $formats -OutputDir $OutputDir -OutputBaseName $OutputBaseName
+        }
+    } finally {
+        try {
+            if ($doc) {
                 $doc.Saved = $true
                 $doc.Close()
-            } catch {}
-        }
-        if ($visio -ne $null) {
-            try { $visio.Quit() } catch {}
-        }
+            }
+        } finally { $app.Quit() }
     }
 }
 
-Ensure-BlankVsdx $VsdxPath
-
-if ($CreateBackup) {
-    $backup = Join-Path (Split-Path -Parent $VsdxPath) (([IO.Path]::GetFileNameWithoutExtension($VsdxPath)) + ".backup-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + ".vsdx")
-    Copy-Item -LiteralPath $VsdxPath -Destination $backup
-    Write-Output "Backup: $backup"
-}
-
-$visio = $null
-$doc = $null
+$VsdxPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($VsdxPath)
+if ([IO.Path]::GetExtension($VsdxPath) -ne '.vsdx') { throw 'Expected a .vsdx target.' }
+$existing = [IO.File]::Exists($VsdxPath)
+if ($existing -and !$Overwrite) { throw "File exists. Choose a new path or specify -Overwrite: $VsdxPath" }
+if (!$existing -and $PageIndex -ne 1) { throw 'New drawings start at page 1.' }
+$formats = @(Normalize-VisioExportFormats $ExportFormats $PreviewPath)
+$dir = [IO.Path]::GetDirectoryName($VsdxPath)
+[IO.Directory]::CreateDirectory($dir) | Out-Null
+$id = [guid]::NewGuid().ToString('N')
+$stage = Join-Path $dir "rebuild-$id.vsdx"
 try {
-    $visio = New-Object -ComObject Visio.Application
-    $visio.Visible = $false
-    $doc = $visio.Documents.Open($VsdxPath)
-    $script:Page = $doc.Pages.Item(1)
-    $script:PageW = $PageW
-    $script:PageH = $PageH
-    $script:RefW = $RefW
-    $script:RefH = $RefH
-
-    $script:Page.PageSheet.CellsU('PageWidth').FormulaU = "$PageW in"
-    $script:Page.PageSheet.CellsU('PageHeight').FormulaU = "$PageH in"
-    while ($script:Page.Shapes.Count -gt 0) {
-        $script:Page.Shapes.Item(1).Delete() | Out-Null
+    if ($existing) {
+        [IO.File]::Copy($VsdxPath, $stage)
+        $originalHash = (Get-FileHash -LiteralPath $stage).Hash
     }
-
-    Draw-ReferenceFigure
-
-    $doc.Save() | Out-Null
-
-    $formatsToExport = New-Object System.Collections.Generic.List[string]
-    if ($PreviewPath -and -not $formatsToExport.Contains('png')) {
-        $formatsToExport.Add('png') | Out-Null
+    Write-VisioDrawing $stage $existing
+    $report = Get-VisioPageReport $stage $PageIndex
+    if (!$report.ShapeCount) { throw 'Visio saved an empty page.' }
+    if ($diagram -and ($report.BoundConnectors -ne $diagram.edges.Count -or
+        $report.ShapeCount -ne ($diagram.nodes.Count + $diagram.edges.Count))) {
+        throw 'Saved shapes or bound connectors differ from the JSON diagram.'
     }
-    foreach ($format in @($ExportFormats)) {
-        if ($format -and -not $formatsToExport.Contains($format.ToLowerInvariant())) {
-            $formatsToExport.Add($format.ToLowerInvariant()) | Out-Null
+    if ($report.PartialConnectors) { Write-Warning "Page $PageIndex has partially bound connectors." }
+    if ($existing) {
+        if ((Get-FileHash -LiteralPath $VsdxPath).Hash -ne $originalHash) {
+            throw 'Target changed during rebuild. Refusing to overwrite it.'
         }
+        $backup = [NullString]::Value
+        if ($CreateBackup) {
+            $stem = [IO.Path]::GetFileNameWithoutExtension($VsdxPath)
+            $backup = Join-Path $dir "$stem.backup-$id.vsdx"
+        }
+        [IO.File]::Replace($stage, $VsdxPath, $backup)
+        if ($CreateBackup) { Write-Output "Backup: $backup" }
+    } else {
+        [IO.File]::Move($stage, $VsdxPath)
     }
-    if ($formatsToExport.Count -gt 0) {
-        Export-VisioPageFormats `
-            -Document $doc `
-            -Page $script:Page `
-            -SourcePath $VsdxPath `
-            -Formats @($formatsToExport) `
-            -OutputDir $OutputDir `
-            -OutputBaseName $OutputBaseName `
-            -PreviewPath $PreviewPath
-    }
-
     Write-Output "Saved: $VsdxPath"
 } finally {
-    if ($doc -ne $null) {
-        try {
-            $doc.Saved = $true
-            $doc.Close()
-        } catch {}
-    }
-    if ($visio -ne $null) {
-        try { $visio.Quit() } catch {}
-    }
+    if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
 }

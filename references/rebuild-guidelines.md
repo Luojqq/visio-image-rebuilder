@@ -62,8 +62,11 @@ $PageW = 9.25
 $PageH = 6.49
 $RefW = 1448.0
 $RefH = 1086.0
-function VX([double]$x) { $PageW * $x / $RefW }
-function VY([double]$y) { $PageH - ($PageH * $y / $RefH) }
+$scale = [Math]::Min($PageW / $RefW, $PageH / $RefH)
+$offsetX = ($PageW - $RefW * $scale) / 2
+$offsetY = ($PageH - $RefH * $scale) / 2
+function VX([double]$x) { $offsetX + $x * $scale }
+function VY([double]$y) { $PageH - $offsetY - $y * $scale }
 ```
 
 Draw from top-left bounds as `RectTL(x, y, w, h)` so the script remains readable against screenshots.

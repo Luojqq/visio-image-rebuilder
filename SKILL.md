@@ -11,6 +11,16 @@ Recreate the reference as editable Visio content. Do not satisfy a rebuild reque
 
 Treat `.vsdx` as the source of truth. Export PNG, SVG, PDF, or PPTX only when the user asks for those formats or when a visual preview is needed for verification. For fast Chinese technical-bid flowchart work, the default deliverable is the saved `.vsdx` only.
 
+## JSON and visual correction
+
+For a new diagram of rectangles, ellipses, text and directed links, prefer the JSON workflow when PowerShell 7.5+ and Visio are available. Read `examples/flow.json` and `scripts/diagram.schema.json`. Inspect the user's image and create the initial UTF-8 JSON yourself. Use literal Chinese strings in JSON. Match `canvas.width` and `canvas.height` to the reference. Use top-left `[x, y, width, height]` bounds and stable unique IDs. Encode relationships as `edges` using `from` and `to`. Set `locked` on nodes that must retain their positions and colors during refinement.
+
+For VSDX only, run `pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 -DiagramPath input.json -VsdxPath output.vsdx`. Omit `-RefW` and `-RefH` in JSON mode. Use the legacy drawing function for unsupported geometry.
+
+For visual matching against a full reference image, run `python scripts/visual_correct.py input.json reference.png work/refined` from the skill root with a fresh working output directory. Use absolute paths for task files outside the skill. Python needs the packages in `requirements.txt`. Use `--keep-colors` for a prescribed palette. The tool renders real Visio previews, proposes local translations, rectangle size changes and solid fills, and retains only improving rounds. It cannot infer missing nodes, correct OCR or rewire connectors.
+
+Inspect `report.json` for rejected changes and review IDs. Check `diagram.png` and `difference.png` against the reference, and verify text and links in `diagram.json`. Preserve the best `diagram.vsdx` as the editable result. Keep intermediate files in the job workspace and deliver only requested formats. Do not overwrite an existing drawing by copying a correction result onto it. For existing multipage documents, apply the approved JSON via the scaffold with the appropriate `-PageIndex` and overwrite authorization.
+
 ## Windows PowerShell And CJK Text
 
 When generating PowerShell automation scripts on Windows, keep the script body ASCII-only whenever practical. Raw Chinese string literals in `.ps1` files can be mis-decoded by Windows PowerShell and may surface as parse errors or apparent Visio COM hangs.
@@ -37,7 +47,7 @@ Use this mode for repeated Chinese engineering, tender, bid, QA/QC, supervision,
 - Reuse the previous flowchart style unless the user gives a new style.
 - Default to fast VSDX-only delivery: save exactly the final `.vsdx`, run package inspection when practical, and do not create backup files or preview images unless the user explicitly asks or visual verification is needed.
 - Use simple sequential names such as `1.vsdx`, `2.vsdx`, `3.vsdx`, or the user's requested base name.
-- When using sequential names, choose the next unused `.vsdx` name in the output directory. Do not overwrite an existing `.vsdx` unless the user explicitly asks to overwrite or provides that exact target path.
+- When using sequential names, choose the next unused `.vsdx` name in the output directory. Pass `-Overwrite` only when the user explicitly authorizes replacing an existing page.
 - Use batch mode when the user provides several screenshots, says "continue drawing", or asks to process a series: create one `.vsdx` per reference with the same style profile and sequential names, without PNG/SVG/PDF/PPTX by default.
 - Keep generated task scripts ASCII-only and encode Chinese labels with `UE` or explicit Unicode code points.
 - Default technical-bid style: SimSun/宋体 font, 12 pt, not bold; straight-corner rectangle process boxes; box fill `RGB(198,216,240)`; box border `RGB(0,176,240)` at 1 pt; connector color `RGB(0,170,240)` at 1 pt; Visio end arrow type `5` (`05`), medium end arrow size `2`; arrow line weight 1 pt.
@@ -48,7 +58,7 @@ Use this mode for repeated Chinese engineering, tender, bid, QA/QC, supervision,
 
 1. Inspect inputs.
    - Confirm paths for the target `.vsdx`, reference image, requested output formats, and output directory.
-   - If the target `.vsdx` does not exist and the task is a rebuild from an image, create a blank Visio document first, then back it up before drawing.
+   - For a new drawing, let the scaffold create the document in memory. Do not pre-create an empty target.
    - Export the current Visio page to PNG before editing when a target file already exists.
    - Inspect the `.vsdx` package for pages, media entries, and shape counts.
    - For new fast technical-bid flowchart rebuilds, do not create a separate backup file; the expected output is only the final `.vsdx`.
@@ -66,6 +76,7 @@ Use this mode for repeated Chinese engineering, tender, bid, QA/QC, supervision,
 3. Prefer Visio automation for native edits.
    - Use COM automation on Windows when Visio is installed.
    - Use `DrawRectangle`, `DrawOval`, `DrawLine`, `Page.Import` only for small source assets, and shape cells such as `FillForegnd`, `LineColor`, `LineWeight`, `Char.Size`, `Char.Color`, `Rounding`.
+   - Use `Connect-VisioShapes` for relationships between movable shapes. Use direct `DrawLine` only for decorative or deliberately unbound marks.
    - Use explicit coordinates and IDs for fragile edits.
    - Keep grouped structure meaningful: major panels, submodules, repeated blocks, legends.
    - For nested modules, use helpers such as `RectRel`, `TextRel`, `LineRel`, and `OvalRel` so child shapes are constrained by their calibrated parent panel.
@@ -95,20 +106,19 @@ Use this mode for repeated Chinese engineering, tender, bid, QA/QC, supervision,
 
 For full rebuilds, generate a script that:
 
-- Opens the target `.vsdx` with Visio COM.
-- Creates a blank `.vsdx` first when the target file does not exist.
+- Opens a temporary copy for an authorized rebuild or creates a new document in memory.
 - Skips backup creation by default for new fast technical-bid flowcharts so the output directory contains only the final `.vsdx`.
 - Uses `-CreateBackup` only when a backup is requested or needed for an existing file overwrite.
-- Clears or duplicates the page depending on user preference.
-- Sets page size to match the reference aspect ratio while staying within the technical-bid maximum page box when that mode applies.
+- Clears the selected page (`-PageIndex`, default 1) only for full rebuilds. For local edits or restyling, preserve the existing shapes.
+- Sets page size to match the requested page and preserves the reference aspect ratio with fit-and-center scaling by default.
 - Draws native shapes in top-left reference coordinates converted to Visio coordinates.
 - Defines calibrated panel bounds for complex regions and uses panel-local coordinates for their internals.
 - Adds reusable helpers for rectangles, text boxes, ovals, lines, arrows, mini charts, graph nodes, and image-like stacks.
-- Saves the document and exports requested formats.
+- Saves the drawing to a staged temporary `.vsdx`, validates the package, then replaces the target only when `-Overwrite` is explicit. Use `-CreateBackup` for an atomic backup of an existing target.
 - Runs Visio hidden or in the background by default; make it visible only when visual interactive debugging is needed.
 - After export, list or inspect the actual output directory so the final response names files that really exist.
 
-Start from `scripts/visio_rebuild_scaffold.ps1` when building a full reconstruction script. Copy it into the workspace and customize the `Draw-ReferenceFigure` function rather than editing the skill copy.
+For a custom PowerShell drawing, copy the full `scripts` directory into the workspace to keep the helpers alongside `visio_rebuild_scaffold.ps1`. Customize `Draw-ReferenceFigure` in the workspace copy.
 
 For style transfer, generate a script that:
 
@@ -178,4 +188,4 @@ A Visio rebuild is acceptable only when:
 
 ## Useful Resource
 
-Use `scripts/visio_page_tools.ps1` for common inspection, backup, preview export, multi-format export, and package checks. Use `scripts/visio_export_formats.ps1` when a custom task script needs reusable export helpers. Use `scripts/visio_rebuild_scaffold.ps1` as the starting point for native-shape drawing scripts; it includes both global top-left helpers and panel-local calibrated helpers. Read `references/rebuild-guidelines.md` when a task requires a full figure reconstruction or careful one-to-one scientific diagram matching.
+Use `scripts/visio_page_tools.ps1` for common inspection, backup, preview export, multi-format export, and package checks. Use `scripts/visio_package.ps1` for page, label, media, and connector reports. Use `scripts/visio_export_formats.ps1` when a custom task script needs reusable export helpers. Use `scripts/visio_rebuild_scaffold.ps1` as the starting point for native-shape drawing scripts; it includes both global top-left helpers and panel-local calibrated helpers. Read `references/rebuild-guidelines.md` when a task requires a full figure reconstruction or careful one-to-one scientific diagram matching.

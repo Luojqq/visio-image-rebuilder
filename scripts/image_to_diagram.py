@@ -1,7 +1,7 @@
 """Convert a light-background block diagram to editable Visio JSON locally."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import subprocess
@@ -13,6 +13,81 @@ from PIL import Image, ImageOps
 
 INK = '#242021'
 PEN = dict(stroke=INK, linePt=0.72)
+
+
+def working_image(gray):
+    """Estimate text scale on a bounded image before looking for line segments."""
+    height, width = gray.shape
+    longest = max(gray.shape)
+    scale = min(1, 2048 / longest)
+    sample = gray if scale == 1 else cv.resize(
+        gray, (max(2, round(width*scale)), max(2, round(height*scale))), interpolation=cv.INTER_AREA)
+    sizes = cv.connectedComponentsWithStats((sample < 192).astype(np.uint8))[2][1:]
+    glyphs = sizes[(sizes[:, 4] > 3) & (sizes[:, 3] > 2) & (sizes[:, 3] < max(sample.shape)*.08), 3]
+    if len(glyphs) >= 80:
+        typical = np.median(glyphs) / scale
+        if typical < 7 or typical > 9:
+            # Bound the adjustment for sparse lettering and very dense pages.
+            scale = min(2048 / longest, np.clip(1024 / longest, 6 / typical, 11 / typical))
+            scale = min(2.1, float(scale))
+    elif len(glyphs) >= 6 and np.median(glyphs) > 40:
+        scale *= 32 / np.median(glyphs)
+    if scale == 1:
+        return gray
+    return cv.resize(gray, (max(2, round(width*scale)), max(2, round(height*scale))),
+                     interpolation=cv.INTER_CUBIC)
+
+
+def suppress_lettering(mask):
+    """Remove groups of large, closely spaced glyphs from geometry only."""
+    _, labels, stats, _ = cv.connectedComponentsWithStats(mask)
+    candidates = [(x, y, w, h, i) for i, (x, y, w, h, area) in enumerate(stats[1:], 1)
+                  if 17 <= h <= max(mask.shape)*.08 and w <= 1.2*h and area >= .08*w*h]
+    if len(candidates) < 3:
+        return
+    # Avoid erasing rows of small closed flowchart nodes.
+    closed = set()
+    for contour in cv.findContours(mask, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)[0]:
+        x, y = contour[0, 0]
+        i = labels[y, x]
+        w, h = stats[i, 2:4]
+        if w >= 26 and h >= 18 and cv.contourArea(contour, oriented=True) > .35*w*h:
+            closed.add(i)
+    remove = set()
+    active = []
+    for x, y, w, h, i in sorted(candidates):
+        active = [prev for prev in active if prev[0] + .6*prev[2] >= x]
+        group = next((g for right, top, height, g in reversed(active)
+                      if right <= x+2 and abs(y-top) <= .2*h and abs(height-h) <= .25*h), [])
+        group.append(i)
+        if len(group) >= 3 and not closed.issuperset(group[-3:]):
+            remove.update(group[-3:])
+        active.append((x+w, y, h, group))
+    if remove:
+        mask[np.isin(labels, list(remove))] = 0
+
+
+def restore_units(model, width, height):
+    canvas = model['canvas']
+    sx, sy = width / canvas['width'], height / canvas['height']
+    if sx == sy == 1:
+        return model
+    canvas.update(width=width, height=height)
+    for node in model['nodes']:
+        x, y, w, h = node['bounds']
+        node['bounds'] = [x*sx, y*sy, min(w*sx, width-x*sx), min(h*sy, height-y*sy)]
+        if 'roundPx' in node:
+            node['roundPx'] *= min(sx, sy)
+        for prop in ('fontSize', 'lineSpacingPt'):
+            if prop in node:
+                node[prop] = max(1, min(512, node[prop]*sy))
+    for obj in model['nodes'] + model['edges'] + model['paths']:
+        if 'linePt' in obj:
+            obj['linePt'] = min(512, obj['linePt']*min(sx, sy))
+        for prop in ('via', 'points'):
+            if prop in obj:
+                obj[prop] = [(x*sx, y*sy) for x, y in obj[prop]]
+    return model
 
 
 def strokes(mask, gap=0, length=17):
@@ -27,22 +102,49 @@ def strokes(mask, gap=0, length=17):
                 yield vertical, x, x + w - 1, y + (h - 1) // 2
 
 
-def rectangles(mask, lines):
+def blocks(mask, lines, rgb):
     boxes = []
 
-    def add(x, y, w, h, **attrs):
+    def add(x, y, w, h, kind='rectangle', **attrs):
         bounds = [x, y, w, h]
-        if not any(max(abs(a-b) for a, b in zip(bounds, box['bounds'])) <= 4 for box in boxes):
-            boxes.append(dict(type='rectangle', bounds=bounds, fill='none', **PEN, **attrs))
+        # Compare physical sides: thick outlines shift the two sides in opposite directions.
+        for box in boxes:
+            a, b, c, d = box['bounds']
+            if max(abs(x-a), abs(y-b), abs(x+w-a-c), abs(y+h-b-d)) <= 4:
+                return
+        fill = 'none'
+        if rgb is not None:
+            # A central sample avoids strokes and the corners of diamonds.
+            area = rgb[y+h//3:y+2*h//3, x+w//4:x+3*w//4]
+            color = np.median(area, axis=(0, 1))
+            if color.min() < 248 and (np.abs(area-color).max(axis=2) <= 6).mean() > .55:
+                fill = '#%02X%02X%02X' % tuple(color.round().astype(int))
+        boxes.append(dict(type=kind, bounds=bounds, fill=fill, **PEN, **attrs))
 
     # Inner contours survive even when external arrows touch a border.
     for c in cv.findContours(mask, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)[0]:
         x, y, w, h = cv.boundingRect(c)
-        if w < 26 or h < 18 or cv.contourArea(c, oriented=True) < 0.87*w*h:
+        if w < 26 or h < 18:
+            continue
+        ratio = cv.contourArea(c, oriented=True) / (w*h)
+        if ratio < .87:
+            if .41 <= ratio <= .56:
+                vertices = cv.approxPolyDP(c, .03*cv.arcLength(c, True), True)
+                expected = [(x+w/2, y), (x+w, y+h/2), (x+w/2, y+h), (x, y+h/2)]
+                if len(vertices) == 4 and all(
+                        np.min(np.linalg.norm((vertices[:, 0]-pt)/[w, h], axis=1)) < .1
+                        for pt in expected):
+                    add(x, y, w-1, h-1, 'diamond')
+            elif .69 <= ratio <= .83 and len(c) >= 8:
+                normalized = 2*(c[:, 0] - [x, y])/[w-1, h-1] - 1
+                if np.mean(np.abs(np.linalg.norm(normalized, axis=1)-1)) < .05:
+                    add(x, y, w-1, h-1, 'ellipse')
             continue
         corner = min(8, w//5, h//5)
-        inset = np.min((c[:, 0, 0] - x) + (c[:, 0, 1] - y))
-        add(x, y, w-1, h-1, **({'roundPx': corner} if inset >= 3 else {}))
+        dx, dy = c[:, 0, 0] - x, c[:, 0, 1] - y
+        insets = [np.min(i+j) for i in (dx, w-1-dx) for j in (dy, h-1-dy)]
+        rounded = np.mean(insets) > 3 or min(insets) >= 3
+        add(x, y, w-1, h-1, **({'roundPx': corner} if rounded else {}))
 
     # Match four sides independently for broken, dashed or intersected frames.
     for dashed, runs in [(False, lines), (True, list(strokes(mask, 7, 41)))]:
@@ -76,6 +178,8 @@ def wires(lines, boxes):
     for axis, start, end, pos in lines:
         for box in boxes:
             x, y, w, h = box['bounds']
+            if box['type'] != 'rectangle':
+                continue
             if axis:
                 x, y, w, h = y, x, h, w
             if min(abs(pos-y), abs(pos-y-h)) <= 3 and start >= x-6 and end <= x+w+6:
@@ -127,6 +231,16 @@ def routes(runs):
 def has_arrow(mask, tip, other):
     # A triangular tip widens on both sides of the shaft, then narrows.
     x, y = tip
+    if x != other[0] and y != other[1]:
+        dx, dy = np.subtract(other, tip)
+        length = np.hypot(dx, dy)
+        u, v = dx/length, dy/length
+        strip = cv.warpAffine(mask, np.array([[u, -v, x+6*v], [v, u, y-6*u]]),
+                              (24, 13), flags=cv.WARP_INVERSE_MAP | cv.INTER_NEAREST)
+        # Compare the head with the shaft, ignoring the adjacent node border.
+        widths = np.count_nonzero(strip, axis=0)
+        shaft = np.median(widths[14:21])
+        return np.count_nonzero(widths[5:13] >= max(5, shaft+3)) >= 2
     if x == other[0]:
         mask = mask.T
         x, y = y, x
@@ -139,28 +253,44 @@ def has_arrow(mask, tip, other):
     return sum(5 <= w <= 9 for w in widths) >= 2 and min(widths[:3], default=99) <= 4
 
 
-def connections(mask, boxes, runs):
+def anchor(box, point, other, tolerance=5):
+    x, y, w, h = box['bounds']
+    px, py = point
+    ax, ay = (px-x)/w, (py-y)/h
+    if box['type'] == 'rectangle':
+        horizontal, vertical = py == other[1], px == other[0]
+        if not (x-tolerance <= px <= x+w+tolerance and y-tolerance <= py <= y+h+tolerance):
+            return
+        dx, dy = min(abs(px-x), abs(px-x-w)), min(abs(py-y), abs(py-y-h))
+        if horizontal or (not vertical and dx < dy):
+            ax = round(ax)
+        else:
+            ay = round(ay)
+    else:
+        u, v = 2*ax-1, 2*ay-1
+        length = np.hypot(u, v) if box['type'] == 'ellipse' else abs(u)+abs(v)
+        if not length:
+            return
+        ax, ay = (1+u/length)/2, (1+v/length)/2
+    a, b = [float(min(1, max(0, t))) for t in (ax, ay)]
+    distance = np.hypot(x+a*w-px, y+b*h-py)
+    if distance <= tolerance:
+        return distance, w*h, box['id'], [a, b]
+
+
+def nearest(boxes, point, other, tolerance=5):
+    return min((hit for b in boxes if (hit := anchor(b, point, other, tolerance))), default=None)
+
+
+def connections(mask, boxes, runs, extra):
     height, width = mask.shape
     edges, paths, taps = [], [], {}
 
     def attach(point, other):
         px, py = point
-        vertical = px == other[0]
-        candidates = []
-        for box in boxes:
-            x, y, w, h = box['bounds']
-            if not (x-2 <= px <= x+w+2 and y-2 <= py <= y+h+2):
-                continue
-            dist = min(abs(py-y), abs(py-y-h)) if vertical else min(abs(px-x), abs(px-x-w))
-            if dist <= 5:
-                ax, ay = (px-x)/w, (py-y)/h
-                if vertical:
-                    ay = round(ay)
-                else:
-                    ax = round(ax)
-                candidates.append((dist, w*h, box['id'], [min(1, max(0, v)) for v in (ax, ay)]))
-        if candidates:
-            return min(candidates)[2:]
+        match = nearest(boxes, point, other) if degree[point] == 1 else None
+        if match:
+            return match[2:]
         if point not in taps:
             x = max(0, min(px-1, width-2))
             y = max(0, min(py-1, height-2))
@@ -169,26 +299,40 @@ def connections(mask, boxes, runs):
         x, y = taps[point]['bounds'][:2]
         return taps[point]['id'], [(px-x)/2, (py-y)/2]
 
-    for path in routes(runs):
+    chains = list(routes(runs))
+    degree = Counter(pt for path in chains for pt in (path[0], path[-1]))
+    for path in chains:
         start, a = attach(path[0], path[1])
         end, b = attach(path[-1], path[-2])
-        pen = dict(**PEN, beginArrow=4 if has_arrow(mask, path[0], path[1]) else 0,
-                   arrow=4 if has_arrow(mask, path[-1], path[-2]) else 0)
+        # Detached short strokes usually belong to letters or small symbols.
+        if (path[0] in taps and path[-1] in taps and degree[path[0]] == degree[path[-1]] == 1
+                and len(path) == 2 and max(abs(x-y) for x, y in zip(*path)) < 64):
+            continue
+        pen = dict(**PEN, beginArrow=4 if degree[path[0]] == 1 and has_arrow(mask, path[0], path[1]) else 0,
+                   arrow=4 if degree[path[-1]] == 1 and has_arrow(mask, path[-1], path[-2]) else 0)
         if start == end:
             paths.append(dict(points=path, **pen))
         else:
             edges.append({'from': start, 'fromAnchor': a, 'to': end, 'toAnchor': b,
                           'via': path[1:-1], **pen})
+    for p, q, dashed in extra:
+        a, b = nearest(boxes, p, q, 10), nearest(boxes, q, p, 10)
+        if a and b and a[2] != b[2]:
+            edges.append({'from': a[2], 'fromAnchor': a[3], 'to': b[2], 'toAnchor': b[3],
+                          'dash': 2 if dashed else 1, 'beginArrow': 4 if has_arrow(mask, p, q) else 0,
+                          'arrow': 4 if has_arrow(mask, q, p) else 0, **PEN})
+        elif dashed:
+            paths.append(dict(points=[p, q], dash=2, **PEN))
     active = {edge[k] for edge in edges for k in ('from', 'to')}
     return [tap for tap in taps.values() if tap['id'] in active], edges, paths
 
 
 def dividers(mask, boxes):
-    for a, b in wires(strokes(mask, 7, 81), boxes):
+    for a, b in wires(strokes(mask, 9, 41), boxes):
         plane, (x, y), (end, _) = (mask.T, a[::-1], b[::-1]) if a[0] == b[0] else (mask, a, b)
         strip = plane[y, x:end+1]
         margin = plane[max(0, y-4):y+5, x:end+1]
-        if np.count_nonzero(margin) > 2.5*np.count_nonzero(strip):
+        if np.count_nonzero(margin) > 4*np.count_nonzero(strip):
             continue
         changes = np.flatnonzero(np.diff(strip > 0))
         if len(changes) >= 8:
@@ -196,7 +340,77 @@ def dividers(mask, boxes):
             intervals = np.diff(changes[::2])
             period = np.median(intervals)
             if period >= 5 and np.mean(np.abs(intervals-period) <= 1) > 0.8:
-                yield dict(points=[a, b], dash=2, **PEN)
+                yield a, b, True
+
+
+def straight_segments(mask):
+    # A thin staircase can fragment in the Hough transform. Fit each isolated
+    # stroke first, discarding contours that spread too far from a straight line.
+    for c in cv.findContours(mask, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE)[0]:
+        _, _, w, h = cv.boundingRect(c)
+        if min(w, h) < 5 or max(w, h) < 22:
+            continue
+        dx, dy, x, y = cv.fitLine(c, cv.DIST_L2, 0, .01, .01).flatten()
+        points = c[:, 0] - [x, y]
+        if np.percentile(np.abs(points @ [-dy, dx]), 90) > 3:
+            continue
+        along = points @ [dx, dy]
+        ends = [np.array([x, y]) + t*np.array([dx, dy]) for t in (along.min(), along.max())]
+        yield np.rint(ends).astype(int).flatten().tolist()
+    # Crossings can connect otherwise independent strokes into a single contour.
+    segments = cv.HoughLinesP(mask, 1, np.pi/360, 18, minLineLength=22, maxLineGap=3)
+    if segments is not None:
+        yield from segments[:, 0].tolist()
+
+
+def diagonals(mask, boxes, runs):
+    # Fit a shaft only when it meets two distinct node outlines.
+    if len(boxes) < 2:
+        return
+    isolated = mask.copy()
+    for box in boxes:
+        x, y, w, h = box['bounds']
+        if not any(b is not box and contains(box['bounds'], *b['bounds'][:2]) for b in boxes):
+            cv.rectangle(isolated, (x-1, y-1), (x+w+1, y+h+1), 0, -1)
+    for a, b in runs:
+        cv.line(isolated, a, b, 0, 3)
+    accepted = []
+    for line in sorted(straight_segments(isolated), key=lambda r: -np.hypot(r[0]-r[2], r[1]-r[3])):
+        x, y, u, v = line
+        if min(abs(x-u), abs(y-v)) < 5:
+            continue
+        a, b = (x, y), (u, v)
+        if any(max(abs(a-b) for a, b in zip(line, other)) <= 10 for other in accepted):
+            continue
+        start, end = nearest(boxes, a, b, 10), nearest(boxes, b, a, 10)
+        if start and end and start[2] != end[2]:
+            accepted.append(line)
+            yield a, b, False
+
+
+def trace_symbols(mask, gray, taps, edges):
+    """Trace compact line art next to an open wire end as editable contours."""
+    degree = Counter(e[key] for e in edges for key in ('from', 'to'))
+    tips = [n['bounds'][:2] for n in taps if degree[n['id']] == 1]
+    if not tips:
+        return
+    _, components, stats, _ = cv.connectedComponentsWithStats(mask)
+    for index, (x, y, w, h, area) in enumerate(stats[1:], 1):
+        if not (12 <= min(w, h) and 20 <= max(w, h) <= 64 and .08 < area/(w*h) < .75):
+            continue
+        if not any(x-12 <= px <= x+w+12 and y-12 <= py <= y+h+12 for px, py in tips):
+            continue
+        patch = (components[y:y+h, x:x+w] == index).astype(np.uint8)
+        # Separate nearby arcs joined by light antialiasing pixels.
+        dense = patch & (gray[y:y+h, x:x+w] < 160)
+        if dense.sum() > area * .5:
+            patch = dense
+        contours = cv.findContours(patch, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)[0]
+        for c in contours:
+            if cv.arcLength(c, True) >= 8:
+                points = (cv.approxPolyDP(c, .45, True)[:, 0] + [x, y]).tolist()
+                if len(points) >= 3:
+                    yield dict(points=points + [points[0]], stroke=INK, linePt=.44)
 
 
 def recognize(image, language, zoom=3):
@@ -299,29 +513,62 @@ def labels(boxes, words, width, height):
     return result
 
 
+def erase_outline(image, box, color):
+    x, y, w, h = box['bounds']
+    if box['type'] == 'ellipse':
+        cv.ellipse(image, (x+w//2, y+h//2), (w//2, h//2), 0, 0, 360, color, 4)
+    elif box['type'] == 'diamond':
+        vertices = [(x+w//2, y), (x+w, y+h//2), (x+w//2, y+h), (x, y+h//2)]
+        cv.polylines(image, [np.array(vertices, np.int32)], True, color, 4)
+    else:
+        cv.rectangle(image, (x, y), (x+w, y+h), color, 2)
+
+
 def parse(image, language='en-US'):
-    height, width = image.shape
-    if min(height, width) < 2:
+    rgb = image if image.ndim == 3 else None
+    if rgb is not None:
+        image = cv.cvtColor(rgb, cv.COLOR_RGB2GRAY)
+    original_h, original_w = image.shape
+    if min(original_h, original_w) < 2:
         raise ValueError('Image too narrow for diagram detection.')
-    mask = (image < 192).astype(np.uint8)*255
+    image = working_image(image)
+    height, width = image.shape
+    # Thin antialiased strokes lose contrast after downsampling.
+    threshold = 192 + round(5 * max(0, width/original_w - 1))
+    mask = (image < threshold).astype(np.uint8)*255
+    if rgb is not None:
+        if rgb.shape[:2] != image.shape:
+            rgb = cv.resize(rgb, (width, height), interpolation=cv.INTER_CUBIC)
+        # Keep uniform colored interiors clear of the outline detector.
+        background = cv.morphologyEx(image, cv.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+        interior = (image >= 64) | (rgb.max(axis=2)-rgb.min(axis=2) > 32)
+        mask[(cv.subtract(background, image) < 25) & interior] = 0
+    suppress_lettering(mask)
     lines = list(strokes(mask))
-    boxes = rectangles(mask, lines)
-    runs = list(wires(lines, boxes))
-    taps, edges, paths = connections(mask, boxes, runs)
-    paths.extend(dividers(mask, boxes))
+    boxes = blocks(mask, lines, rgb)
+    wire_mask = mask.copy()
+    for box in boxes:
+        if box['type'] != 'rectangle':
+            erase_outline(wire_mask, box, 0)
+    runs = list(wires(strokes(wire_mask), boxes))
+    extra = list(dividers(wire_mask, boxes)) + list(diagonals(wire_mask, boxes, runs))
+    taps, edges, paths = connections(mask, boxes, runs, extra)
+    paths.extend(trace_symbols(mask, image, taps, edges))
     nodes = boxes + taps
     if language:
         clean = image.copy()
         for box in boxes:
-            x, y, w, h = box['bounds']
-            cv.rectangle(clean, (x, y), (x+w, y+h), 255, 2)
+            erase_outline(clean, box, 255)
         for a, b in runs:
+            cv.line(clean, a, b, 255, 2)
+        for a, b, _ in extra:
             cv.line(clean, a, b, 255, 2)
         nodes.extend(labels(boxes, read_words(clean, image, language), width, height))
     if not nodes:
         raise ValueError('No blocks or text found. Use a light background with dark borders.')
-    return dict(version=1, canvas=dict(width=width, height=height, dpi=96),
-                nodes=nodes, edges=edges, paths=paths)
+    model = dict(version=1, canvas=dict(width=width, height=height, dpi=96),
+                 nodes=nodes, edges=edges, paths=paths)
+    return restore_units(model, original_w, original_h)
 
 
 def main():
@@ -336,9 +583,9 @@ def main():
         parser.error('Choose a new output directory.')
     with Image.open(args.image) as source:
         rgba = ImageOps.exif_transpose(source).convert('RGBA')
-        gray = Image.new('L', rgba.size, 255)
-        gray.paste(rgba.convert('L'), mask=rgba.getchannel('A'))
-        model = parse(np.asarray(gray), None if args.no_ocr else args.language)
+        rgb = Image.new('RGB', rgba.size, 'white')
+        rgb.paste(rgba, mask=rgba.getchannel('A'))
+        model = parse(np.asarray(rgb), None if args.no_ocr else args.language)
     args.output.mkdir(parents=True)
     path = args.output / 'diagram.json'
     path.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding='utf-8')

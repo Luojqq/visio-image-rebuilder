@@ -104,6 +104,25 @@ def intersects(a, b):
     return all(max(a[k], b[k]) < min(a[k] + a[k+2], b[k] + b[k+2]) for k in (0, 1))
 
 
+def encloses(outer, inner):
+    return all(outer[k] <= inner[k] and inner[k]+inner[k+2] <= outer[k]+outer[k+2]
+               for k in (0, 1)) and any(outer[k] > inner[k] for k in (2, 3))
+
+
+def safe_move(nodes, node, target):
+    """Allow motion inside existing frames, preserving containment and sibling gaps."""
+    for other in nodes:
+        if other['id'] == node['id']:
+            continue
+        bounds = other['bounds']
+        if other['type'] == 'rectangle' and encloses(bounds, node['bounds']):
+            if not encloses(bounds, target):
+                return False
+        elif intersects(target, bounds):
+            return False
+    return True
+
+
 def propose(diagram, reference, preview, radius, recolor):
     result = deepcopy(diagram)
     changes, review = [], []
@@ -116,7 +135,8 @@ def propose(diagram, reference, preview, radius, recolor):
         old = deepcopy(node)
         bounds = np.array(node['bounds']) * scale
         x, y, w, h = bounds
-        if min(w, h) < 10:
+        if min(w, h) < 10 or any(encloses(node['bounds'], other['bounds'])
+                                for other in diagram['nodes'] if other['id'] != node['id']):
             review.append(node['id'])
             continue
         shifted = None
@@ -132,15 +152,16 @@ def propose(diagram, reference, preview, radius, recolor):
                 continue
             shifted = bounds + [*shift, 0, 0]
         nx, ny, nw, nh = shifted
+        target = (shifted / scale).round(3).tolist()
         if (min(nx, ny) < 0 or nx + nw > width or ny + nh > height or
-                2 * node.get('roundPx', 0) > min(nw / scale[0], nh / scale[1]) or
+                2 * node.get('roundPx', 0) > min(target[2:]) or
                 not (0.7*w <= nw <= 1.3*w and 0.7*h <= nh <= 1.3*h) or
-                any(intersects(shifted, np.array(other['bounds']) * scale)
-                    for other in result['nodes'] if other is not node)):
+                not safe_move(diagram['nodes'], node, target) or
+                not safe_move(result['nodes'], node, target)):
             review.append(node['id'])
             continue
         if np.max(np.abs(shifted - bounds)) >= 1:
-            node['bounds'] = (shifted / scale).round(3).tolist()
+            node['bounds'] = target
         if recolor and node['type'] != 'text' and node.get('fill') != 'none':
             color = solid_fill(reference, shifted)
             original = solid_fill(preview, bounds)
@@ -158,6 +179,60 @@ def render(diagram, folder):
     subprocess.run(['pwsh', '-NoProfile', '-File', str(Path(__file__).with_name('visio_rebuild_scaffold.ps1')),
                     '-VsdxPath', str(folder / 'diagram.vsdx'), '-DiagramPath', str(model),
                     '-ExportFormats', 'png'], check=True, stdout=subprocess.DEVNULL)
+
+
+def change_window(change, scale):
+    old, new = [np.array(change[key]['bounds']) * scale for key in ('before', 'after')]
+    start = np.minimum(old[:2], new[:2]) - 2
+    end = np.maximum(old[:2]+old[2:], new[:2]+new[2:]) + 2
+    return [*start, *(end-start)]
+
+
+def verify_changes(diagram, changes, reference, preview, error, temp, record):
+    """Score each node locally, then render the survivor set and check global error."""
+    h, w = error.shape
+    scale = np.array([w / diagram['canvas']['width'], h / diagram['canvas']['height']] * 2)
+    windows = {c['id']: change_window(c, scale) for c in changes}
+    # Only share a render when no two edits use the same comparison pixels.
+    batches = []
+    for key, bounds in windows.items():
+        for batch in batches:
+            if not any(intersects(bounds, windows[other]) for other in batch):
+                batch.append(key)
+                break
+        else:
+            batches.append([key])
+    pending = batches[::-1]
+    accepted = []
+    best = None
+    trials = []
+    while pending:
+        ids = pending.pop()
+        updates = {c['id']: c['after'] for c in changes if c['id'] in ids}
+        candidate = dict(diagram, nodes=[updates.get(n['id'], n) for n in diagram['nodes']])
+        folder = temp.with_name(f'round-{temp.name}-{len(trials)}')
+        render(candidate, folder)
+        image = load_image(folder / 'diagram.png', (w, h))
+        delta = np.abs(image-reference).mean(axis=2)
+        # Use tight windows around both positions so adjacent labels don't
+        # dominate a node's score. Recheck previously accepted neighbors too.
+        local_delta = {key: float(region(delta, windows[key]).mean() - region(error, windows[key]).mean())
+                       for key in accepted + ids}
+        worse = [key for key, diff in local_delta.items() if diff > 0]
+        trials.append(dict(ids=ids, mae=float(delta.mean()), regressions=worse, local_delta=local_delta))
+        survivors = [key for key in ids if local_delta[key] < 0]
+        if not worse and len(survivors) == len(ids) and delta.mean() < error.mean():
+            accepted.extend(ids)
+            best, diagram, preview, error = folder, candidate, image, delta
+        elif survivors and len(survivors) < len(ids):
+            pending.append(survivors)
+        elif survivors and len(ids) > 1:
+            # Split conflicting edits rather than abandoning all candidates.
+            mid = len(ids)//2
+            pending.extend([ids[mid:], ids[:mid]])
+    record.update(trials=trials, accepted=bool(accepted), accepted_ids=accepted,
+                  rejected_ids=[key for key in windows if key not in accepted], mae=float(error.mean()))
+    return best, diagram, preview, error
 
 
 def correct(model, source, output, rounds=3, radius=32, recolor=True):
@@ -181,29 +256,19 @@ def correct(model, source, output, rounds=3, radius=32, recolor=True):
             if error.max() == 0:
                 report['stop'] = 'pixel_match'
                 break
-            candidate, changes, review = propose(diagram, reference, preview, radius, recolor)
-            record = {'changes': changes, 'review': review, 'accepted': False}
+            _, changes, review = propose(diagram, reference, preview, radius, recolor)
+            record = {'changes': changes, 'review': review, 'accepted': False,
+                      'accepted_ids': [], 'rejected_ids': []}
             report['rounds'].append(record)
             if not changes:
                 report['stop'] = 'no_confident_changes'
                 break
-            trial = Path(temp) / str(index)
-            render(candidate, trial)
-            image = load_image(trial / 'diagram.png', size)
-            delta = np.abs(image - reference).mean(axis=2)
-            record['mae'] = float(delta.mean())
-            # Compare identical regions around each modified node, including its old location.
-            worse = []
-            for change in changes:
-                bounds = np.array(change['before']['bounds']) * ratio
-                if region(delta, bounds, radius).mean() > region(error, bounds, radius).mean():
-                    worse.append(change['id'])
-            if worse or delta.mean() >= error.mean():
+            trial, diagram, preview, error = verify_changes(
+                diagram, changes, reference, preview, error, Path(temp) / str(index), record)
+            if trial is None:
                 report['stop'] = 'no_improvement'
-                record['regressions'] = worse
                 break
-            record['accepted'] = True
-            best, diagram, preview, error = trial, candidate, image, delta
+            best = trial
         else:
             report['stop'] = 'round_limit'
         report['final_mae'] = float(error.mean())

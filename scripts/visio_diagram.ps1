@@ -90,6 +90,14 @@ function Draw-VisioDiagram($Diagram) {
         $weight = $node.linePt ?? 1
         switch ($node.type) {
             'rectangle' { $shape = RectTL $x $y $w $h -fill $fill -line $line -linePt $weight -roundPx $node.roundPx -dash ($node.dash ?? 1) }
+            'diamond' {
+                $mx = VX ($x + $w / 2)
+                $my = VY ($y + $h / 2)
+                $coords = [double[]]@($mx, (VY $y), (VX ($x+$w)), $my,
+                    $mx, (VY ($y+$h)), (VX $x), $my, $mx, (VY $y))
+                $shape = $script:Page.DrawPolyline($coords, 0)
+                Style-Shape $shape $fill $line $weight ($node.dash ?? 1)
+            }
             'ellipse' {
                 $shape = OvalTL $x $y $w $h -fill $fill -line $line -linePt $weight
                 if ($line -ne 'none' -and $node.dash) { Set-Cell $shape 'LinePattern' $node.dash }

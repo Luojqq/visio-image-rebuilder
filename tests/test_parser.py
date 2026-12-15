@@ -1,4 +1,6 @@
+import io
 import json
+from collections import Counter
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -7,7 +9,7 @@ from zipfile import ZipFile
 
 import cv2 as cv
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from scripts import image_to_diagram as parser
 
@@ -25,13 +27,117 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(len(boxes), 39)
         self.assertEqual(sum(n.get('dash') == 2 for n in boxes), 5)
         self.assertEqual(sum('roundPx' in n for n in boxes), 23)
-        self.assertEqual(len(model['paths']), 1)
+        self.assertEqual(sum(p.get('dash') == 2 for p in model['paths']), 1)
+        self.assertTrue(any(375 < x < 400 and 730 < y < 760
+                            for p in model['paths'] for x, y in p['points']))
         self.assertEqual(model['paths'][0]['dash'], 2)
         self.assertAlmostEqual(model['paths'][0]['points'][0][1], 594, delta=2)
         edges = model['edges']
         self.assertEqual(len(edges), 19)
         self.assertEqual(sum(e['arrow'] == e['beginArrow'] == 4 for e in edges), 5)
         self.assertEqual(max(len(e['via']) for e in edges), 3)
+
+    def test_scaled_and_compressed_pid_topology(self):
+        reviewed = json.loads((EXAMPLES / 'pid.json').read_text(encoding='utf-8-sig'))
+
+        def center(node):
+            x, y, w, h = node['bounds']
+            return np.array([x+w/2, y+h/2])
+
+        def links(model, ids):
+            # The same arrow may be encoded as a reversed edge with beginArrow.
+            return Counter(tuple(sorted([(ids[e['from']], e.get('beginArrow', 0)),
+                                         (ids[e['to']], e['arrow'])])) for e in model['edges'])
+
+        expected = {n['id']: center(n) for n in reviewed['nodes'] if n['type'] == 'rectangle'}
+        with Image.open(EXAMPLES / 'pid-source.png') as source:
+            image = source.convert('RGB')
+        samples = {s: image.resize((s, s), Image.Resampling.LANCZOS)
+                   for s in (506, 512, 700, 759, 1012, 1265, 1518, 2024, 3036)}
+        for quality in (95, 85, 75, 60):
+            data = io.BytesIO()
+            image.save(data, format='JPEG', quality=quality)
+            samples[f'jpeg{quality}'] = Image.open(data).convert('RGB')
+        for name, sample in samples.items():
+            with self.subTest(sample=name):
+                model = parser.parse(np.asarray(sample), None)
+                self.assertEqual(model['canvas']['width'], sample.width)
+                self.assertEqual(sum(n.get('dash') == 2 for n in model['nodes']), 5)
+                self.assertEqual(sum('roundPx' in n for n in model['nodes']), 23)
+                ids = {}
+                for node in model['nodes']:
+                    pos = center(node)*image.width/sample.width
+                    dist, key = min((np.linalg.norm(pos-p), k) for k, p in expected.items())
+                    self.assertLess(dist, 6)
+                    ids[node['id']] = key
+                self.assertCountEqual(ids.values(), expected.keys())
+                self.assertEqual(links(model, ids), links(reviewed, {k: k for k in expected}))
+
+    def test_large_labels_do_not_create_wires(self):
+        for s in (1, 2, 4):
+            with self.subTest(scale=s):
+                image = np.full((200*s, 600*s), 255, np.uint8)
+                for x, label in [(20, 'INPUT'), (380, 'DATA')]:
+                    cv.rectangle(image, (x*s, 50*s), ((x+190)*s, 150*s), 0, 2*s)
+                    cv.putText(image, label, ((x+15)*s, 115*s), cv.FONT_HERSHEY_SIMPLEX, 1.5*s, 0, 2*s)
+                cv.line(image, (210*s, 100*s), (380*s, 100*s), 0, 2*s)
+                model = parser.parse(image, None)
+                self.assertEqual(len(model['nodes']), 2)
+                self.assertEqual(len(model['edges']), 1)
+                self.assertEqual(model['paths'], [])
+                self.assertEqual(model['canvas']['height'], 200*s)
+
+    def test_small_closed_nodes_are_not_letters(self):
+        image = np.full((160, 600), 255, np.uint8)
+        for x in (60, 100, 140):
+            cv.rectangle(image, (x, 60), (x+30, 90), 0, 2)
+        self.assertEqual(len(parser.parse(image, None)['nodes']), 3)
+
+    def test_two_shapes_with_dashed_connector(self):
+        image = Image.new('RGB', (400, 200), 'white')
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((20, 50, 140, 150), outline='black', width=2, fill='#DCEBFA')
+        draw.polygon([(320, 50), (380, 100), (320, 150), (260, 100)],
+                     outline='black', width=2, fill='#FFE899')
+        for x in range(140, 260, 10):
+            draw.line((x, 100, x+5, 100), fill='black', width=2)
+        model = parser.parse(np.asarray(image), None)
+        self.assertCountEqual([(n['type'], n['fill']) for n in model['nodes']],
+                              [('ellipse', '#DCEBFA'), ('diamond', '#FFE899')])
+        edge, = model['edges']
+        self.assertEqual(edge['dash'], 2)
+        self.assertEqual((edge['fromAnchor'], edge['toAnchor']), ([1, .5], [0, .5]))
+        self.assertEqual(model['paths'], [])
+
+    def test_diagonal_arrow(self):
+        image = Image.new('RGB', (400, 200), 'white')
+        draw = ImageDraw.Draw(image)
+        for x in (20, 260):
+            draw.rectangle((x, 50, x+120, 150), outline='black', width=2, fill='#DCEBFA')
+        draw.line((140, 100, 260, 135), fill='black', width=2)
+        draw.polygon([(260, 135), (251, 128), (248, 136)], fill='black')
+        model = parser.parse(np.asarray(image), None)
+        edge, = model['edges']
+        self.assertEqual((edge['beginArrow'], edge['arrow']), (0, 4))
+        self.assertGreater(edge['toAnchor'][1], edge['fromAnchor'][1])
+        self.assertEqual(len(model['nodes']), 2)
+        self.assertTrue(all(n['fill'] == '#DCEBFA' for n in model['nodes']))
+
+    def test_diagonal_strokes_and_gray_fill(self):
+        for width in (1, 2, 3):
+            for arrow in (False, True):
+                with self.subTest(width=width, arrow=arrow):
+                    image = Image.new('RGB', (400, 300), 'white')
+                    draw = ImageDraw.Draw(image)
+                    for x, y in [(20, 50), (260, 140)]:
+                        draw.rectangle((x, y, x+120, y+100), outline='black', width=width, fill='#777777')
+                    draw.line((140, 100, 260, 190), fill='black', width=width)
+                    if arrow:
+                        draw.polygon([(260, 190), (251, 178), (249, 188)], fill='black')
+                    model = parser.parse(np.asarray(image), None)
+                    edge, = model['edges']
+                    self.assertEqual((edge['beginArrow'], edge['arrow']), (0, 4 if arrow else 0))
+                    self.assertEqual([n['fill'] for n in model['nodes']], ['#777777']*2)
 
     def test_reviewed_download_matches_pid_model(self):
         model = json.loads((EXAMPLES / 'pid.json').read_text(encoding='utf-8-sig'))

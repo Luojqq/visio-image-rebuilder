@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Normalize detection scale, filter lettering and test PID connections and arrow directions across sizes and JPEG qualities.
+- Detect ellipses, diamonds, solid fills, diagonal links and regular dashed connectors. Trace small symbols near open wire ends and render editable diamonds in Visio.
+- Verify edits per node, preserve rectangular containment and report accepted and rejected changes with render errors.
 - Parse block diagrams into JSON with OpenCV and optional Windows OCR, with an option to render directly to Visio and PNG.
 - Support dashed frames, rounded corners, polylines, arrowheads at either end and glued routes with explicit bends.
 - Replace the public example with the PID reference, automatic preview, reviewed JSON, preview and editable VSDX. Keep the earlier flowchart as a test fixture.

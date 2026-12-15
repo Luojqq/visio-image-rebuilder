@@ -55,6 +55,51 @@ class VisualTests(unittest.TestCase):
         _, changes, review = visual.propose(self.model, reference, self.preview, 20, False)
         self.assertEqual((changes, review), ([], ['n']))
 
+    def test_nested_node_stays_inside_frame(self):
+        frame = dict(id='parent', type='rectangle', bounds=[30, 30, 240, 120])
+        self.model['nodes'].insert(0, frame)
+        result, changes, _ = visual.propose(self.model, self.reference, self.preview, 20, True)
+        self.assertEqual([c['id'] for c in changes], ['n'])
+        self.assertEqual(result['nodes'][0], frame)
+        self.assertEqual(result['nodes'][1]['bounds'], self.target)
+        self.assertFalse(visual.safe_move(self.model['nodes'], self.node, [20, 30, 120, 70]))
+
+    def test_good_edit_survives_bad_neighbor(self):
+        self.check_partial_acceptance(60)
+
+    def test_overlapping_comparison_windows_use_separate_renders(self):
+        self.check_partial_acceptance(31)
+
+    def check_partial_acceptance(self, neighbor_x):
+        nodes = [dict(id=key, type='rectangle', bounds=[x, 10, 20, 20])
+                 for key, x in [('good', 10), ('bad', neighbor_x)]]
+        changes = [dict(id=n['id'], before=n, after=dict(n, fill='#000000')) for n in nodes]
+        reference = np.full((40, 100, 3), 255, np.float32)
+        preview = reference.copy()
+        reference[10:30, 10:30] = 0
+
+        def render(model, folder):
+            folder.mkdir()
+            image = preview.copy()
+            for node in model['nodes']:
+                if node.get('fill'):
+                    x = node['bounds'][0]
+                    image[10:30, x:x+20] = 0
+            Image.fromarray(image.astype('uint8')).save(folder / 'diagram.png')
+
+        record = {}
+        with tempfile.TemporaryDirectory() as temp, patch.object(visual, 'render', render):
+            _, result, _, error = visual.verify_changes(
+                dict(nodes=nodes, canvas=dict(width=100, height=40)), changes, reference, preview,
+                np.abs(reference-preview).mean(axis=2),
+                Path(temp) / '1', record)
+        self.assertEqual(error.max(), 0)
+        self.assertEqual(record['accepted_ids'], ['good'])
+        self.assertEqual(record['rejected_ids'], ['bad'])
+        self.assertEqual(record['trials'][0]['ids'], ['good'] if neighbor_x == 31 else ['good', 'bad'])
+        self.assertLess(record['trials'][0]['local_delta']['good'], 0)
+        self.assertEqual(result['nodes'][1], nodes[1])
+
     def test_ambiguous_and_blank_matches(self):
         patch_image = np.zeros((40, 80), dtype=np.float32)
         patch_image[10:30, 12:28] = 100

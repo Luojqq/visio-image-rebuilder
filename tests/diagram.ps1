@@ -61,6 +61,20 @@ try {
     }
     Write-Output 'PASS: JSON render, correction and saved package'
 
+    $mixed = Join-Path $dir 'mixed.vsdx'
+    $mixedPreview = Join-Path $dir 'mixed.png'
+    & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') `
+        -DiagramPath (Join-Path $root 'tests/fixtures/mixed.json') -VsdxPath $mixed -PreviewPath $mixedPreview
+    $stats = Get-VisioPageReport $mixed
+    if ($stats.ShapeCount -ne 3 -or $stats.BoundConnectors -ne 1) { throw 'Mixed shapes or glue lost.' }
+    $bitmap = [System.Drawing.Bitmap]::new($mixedPreview)
+    try {
+        foreach ($pixel in @(@(.2,.5,'DCEBFA'), @(.8,.5,'FFE899'), @(.7,.35,'FFFFFF'), @(.7,.5,'FFE899'))) {
+            $color = $bitmap.GetPixel($bitmap.Width*$pixel[0], $bitmap.Height*$pixel[1])
+            if ($color.Name.Substring(2) -ne $pixel[2]) { throw "Unexpected fill at $pixel`: $color" }
+        }
+    } finally { $bitmap.Dispose() }
+
     $drawing = Join-Path $dir 'pid.vsdx'
     & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') -DiagramPath $pidModel -VsdxPath $drawing
     $stats = Get-VisioPageReport $drawing
@@ -70,6 +84,16 @@ try {
     $app = New-Object -ComObject Visio.InvisibleApp
     $doc = $null
     try {
+        $doc = $app.Documents.Open($mixed)
+        $shapes = $doc.Pages.Item(1).Shapes
+        $diamond = $shapes.ItemU('node_choice')
+        if ($diamond.CellsU('FillPattern').ResultIU -ne 1 -or
+            $shapes.ItemU('edge_1').CellsU('LinePattern').ResultIU -ne 2) {
+            throw 'Diamond geometry, fill or dashed line lost.'
+        }
+        $doc.Close()
+        $doc = $null
+        Write-Output 'PASS: native diamond, solid fill and glued dashed connector'
         $doc = $app.Documents.Open($drawing)
         $shapes = $doc.Pages.Item(1).Shapes
         $target = $shapes.ItemU('node_switch')

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "canvas": {"width": 400, "height": 200},
+  "nodes": [
+    {"id": "start", "type": "ellipse", "bounds": [20, 50, 120, 100], "fill": "#DCEBFA"},
+    {"id": "choice", "type": "diamond", "bounds": [260, 50, 120, 100], "fill": "#FFE899"}
+  ],
+  "edges": [
+    {"from": "start", "fromAnchor": [1, 0.5], "to": "choice", "toAnchor": [0, 0.5], "dash": 2}
+  ]
+}

@@ -14,7 +14,9 @@
 | --- | --- | --- |
 | ![PID 系统原图](examples/pid-source.png) | ![从 PNG 自动生成的 Visio 预览](docs/images/pid-auto.png) | ![校对后的 Visio 预览](docs/images/pid-reviewed.png) |
 
-本次自动解析从 1012 × 1012 的原图中提取出 39 个框（含 5 个虚线分区、23 个圆角框）、19 条连线和 1 条虚线分隔线。两处 5G 文字都已识别，天线图标需要手工补绘。
+本次自动解析从 1012 × 1012 的原图中提取出 39 个框（含 5 个虚线分区、23 个圆角框）、19 条连线和 1 条虚线分隔线。两处 5G 文字都已识别，天线描成了可编辑的独立轮廓，仍需核对细节。
+
+在同一张图的 9 种尺寸（边长 506 至 3036 像素）和 4 种 JPEG 压缩质量下，均检出 39 个框、19 条连线和 5 条双向箭头，连接关系和箭头方向与校对版一致。这组测试只核对几何结构，不代表 OCR 准确率。
 
 校对版补绘了天线，调整了排版，并将原图的 `paremeters` 更正为 `parameters`。文件包含 94 个原生形状，其中有 46 个带文字的形状和 19 条两端已连接的线。移动交换机时，连线端点和相邻拐点会跟随移动。
 
@@ -51,7 +53,7 @@ python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --re
 
 使用全新的输出目录。程序在本机生成 `diagram.json`，加上 `--render` 会同时生成 `diagram.vsdx` 和 `diagram.png`。默认识别英文（`en-US`）。简体中文图片可加 `--language zh-CN`。使用 `--no-ocr` 仅提取几何结构，省略 `--render` 可在没有 Visio 的环境生成 JSON。
 
-解析器适合浅底、深色边框和水平或垂直连线的框图。请核对文字、箭头方向、分支和图标，尤其是线条相交或原图模糊的区域。
+解析器适合浅底、深色边框的框图。它按字形大小调整检测分辨率，过滤成行的文字笔画，再将坐标还原到原图。支持矩形、圆角矩形、椭圆、菱形和纯色填充。除横竖折线外，还能识别两端靠近节点的直斜线和规则的横竖虚线。部分开放线端附近的小图标可描成独立路径，但不能识别图标含义。请核对文字、箭头方向、分支和图标，尤其是线条相交或原图模糊的区域。
 
 ### 用校对版 JSON 重绘
 
@@ -85,7 +87,7 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 ```
 
 - 使用 UTF-8，`canvas` 对应完整参考图。`bounds` 从左上角起算，依次为 `[左, 上, 宽, 高]`。宽高必须为正，形状不能超出画布。
-- `type` 支持 `rectangle`、`ellipse`、`text`。`fontSize` 和 `linePt` 的单位是磅。设为 `locked: true` 的节点会跳过纠错，在 Visio 中仍可编辑。
+- `type` 支持 `rectangle`、`ellipse`、`diamond`（菱形）、`text`。`fontSize` 和 `linePt` 的单位是磅。设为 `locked: true` 的节点会跳过纠错，在 Visio 中仍可编辑。
 - 节点 ID 不可重复，连线端点需与 ID 大小写一致，暂不支持自环。完整字段见 [JSON Schema](scripts/diagram.schema.json)。
 - `canvas.dpi` 用于将画布尺寸换算成英寸，未指定纸张宽高时生效。图片解析器默认使用 96。
 - 矩形用 `roundPx` 指定圆角半径。边框、连线和路径用 `dash` 选择 Visio 线型，1 为实线，2 为虚线。`beginArrow` 和 `arrow` 分别设置起点、终点箭头，0 表示无箭头。
@@ -100,9 +102,11 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 python scripts/visual_correct.py outputs/pid-auto/diagram.json examples/pid-source.png outputs/refined
 ```
 
-请使用新目录。程序保留输入文件，输出修正后的 `diagram.json`、`diagram.vsdx`、`before.png`、`diagram.png`、差异图 `difference.png` 和 `report.json`。程序尝试局部平移、矩形尺寸和纯色填充调整，重新渲染后仅接受误差下降的修改。嵌套区域可能被跳过，文字、连线关系和缺失图标需要单独校对。
+请使用新目录。程序保留输入文件，输出修正后的 `diagram.json`、`diagram.vsdx`、`before.png`、`diagram.png`、差异图 `difference.png` 和 `report.json`。程序尝试局部平移、矩形尺寸和纯色填充调整。矩形容器保持原位，内部节点可在不越界、不碰撞的前提下调整。文字内容、连线关系和缺失图标需要单独校对。
 
-本次 PID 初稿在纠错前后的 RGB 平均绝对误差均为 11.53（0–255）。程序保留了初稿。上方的校对版由人工调整 JSON 后重新生成。
+程序按节点检查修改前后区域，分开渲染有重叠的比较区域，剔除局部无改善的修改，再用 Visio 验证保留的修改能否降低整图误差。`report.json` 的 `accepted_ids`、`rejected_ids` 分别列出每轮接受和拒绝的节点，`trials` 记录各次渲染的整图误差和局部变化。
+
+本次 PID 测试保留了 16 个节点的调整，RGB 平均绝对误差从 11.52 降到 10.90（0–255），降低约 5.4%。[查看自动纠错预览](docs/images/pid-refined.png)。上方的校对版由人工调整 JSON 后重新生成。
 
 ### 常见问题
 

@@ -16,7 +16,9 @@ This skill is especially tuned for Chinese technical-bid flowcharts: repeated su
 | --- | --- | --- |
 | ![PID reference](examples/pid-source.png) | ![Visio output from the image parser](docs/images/pid-auto.png) | ![Visio output from the reviewed JSON](docs/images/pid-reviewed.png) |
 
-The parser detected 39 boxes, including 5 dashed frames and 23 rounded rectangles, 19 connections and one dashed divider. It recovered both 5G labels but missed the antenna. The reviewed version adds the antenna, adjusts typography and corrects the source spelling `paremeters` to `parameters`. Its 94 native shapes include 46 shapes with editable text and 19 connectors glued at both ends.
+The parser detected 39 boxes, including 5 dashed frames and 23 rounded rectangles, 19 connections and one dashed divider. It recovered both 5G labels and traced the antenna as editable contours. The reviewed version redraws the antenna, adjusts typography and corrects the source spelling `paremeters` to `parameters`. Its 94 native shapes include 46 shapes with editable text and 19 connectors glued at both ends.
+
+At nine square sizes from 506 to 3036 pixels and four JPEG quality settings, the parser recovered 39 boxes and 19 connections, including five bidirectional arrows. Endpoints and arrow directions matched the reviewed model. These tests check geometry, not OCR accuracy.
 
 ## What It Does
 
@@ -58,7 +60,7 @@ python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --re
 
 The parser writes `diagram.json`. With `--render`, desktop Visio and PowerShell 7.5+ also produce `diagram.vsdx` and `diagram.png`. Local Windows OCR defaults to `en-US`. Select an installed language with `--language zh-CN` or use `--no-ocr` for geometry only. Omit `--render` to generate JSON without Visio.
 
-Use light backgrounds with dark borders and horizontal or vertical wires. Check labels, junctions, arrow directions and icons before delivery.
+Use light backgrounds with dark borders. The parser adjusts detection scale using glyph heights, suppresses aligned lettering and maps coordinates back to source pixels. It detects rectangles, rounded boxes, ellipses, diamonds and solid fills. It handles orthogonal routes, straight diagonal links between nodes and regular horizontal or vertical dashes. Small symbols near open wire ends may be traced as independent paths, without inferring their meaning. Check labels, junctions, arrow directions and icons before delivery.
 
 ### Render the reviewed JSON
 
@@ -71,7 +73,7 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 
 Omit `-ExportFormats png` for a VSDX alone. JSON-mode PNG export includes the reference canvas margins. The temporary frame used for export is absent from the saved document.
 
-The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with literal Unicode labels. `canvas.width` and `canvas.height` are the reference dimensions. Each `bounds` array contains `[left, top, width, height]` in canvas units, measured from the top left. Each node has a unique `id` and a `type` of `rectangle`, `ellipse` or `text`. `text` nodes have no visible border or fill. Node order determines drawing order. `fill` and `stroke` accept `#RRGGBB` or `none`. `fontSize` and `linePt` use points. Each edge connects `from` and `to` node IDs with dynamic glue. `arrow` accepts 0, 4 or 5. `locked` excludes a node from correction while leaving it editable in Visio.
+The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with literal Unicode labels. `canvas.width` and `canvas.height` are the reference dimensions. Each `bounds` array contains `[left, top, width, height]` in canvas units, measured from the top left. Each node has a unique `id` and a `type` of `rectangle`, `ellipse`, `diamond` or `text`. `text` nodes have no visible border or fill. Node order determines drawing order. `fill` and `stroke` accept `#RRGGBB` or `none`. `fontSize` and `linePt` use points. Each edge connects `from` and `to` node IDs with dynamic glue. `arrow` accepts 0, 4 or 5. `locked` excludes a node from correction while leaving it editable in Visio.
 
 - `canvas.dpi` sets the page dimensions in inches when both page overrides are omitted. The parser assumes 96 dpi.
 - `roundPx` sets a rectangle's corner radius. Use `dash` for the Visio line pattern (1 solid, 2 dashed), and `beginArrow` and `arrow` for the two ends.
@@ -86,9 +88,11 @@ python scripts/visual_correct.py outputs/pid-auto/diagram.json examples/pid-sour
 
 For a real diagram, replace the first two arguments with your initial JSON and a matching PNG or JPEG. Use a fresh directory for the third argument. The script leaves both inputs unchanged. The result contains `diagram.json`, `diagram.vsdx`, `before.png`, `diagram.png`, a 4x amplified grayscale residual `difference.png` and `report.json`. The report lists proposed edits, acceptance, review IDs, stopping reason and mean absolute RGB error on the 0 to 255 scale. Lower values indicate closer pixel agreement. Check text and connectivity separately.
 
-The script compares images on the JSON canvas with the long side capped at 2048 pixels. It rejects aspect ratios differing by more than 1.5%. The default search radius is 32 comparison pixels (`--radius 1..128`). It uses local edges for translation, long straight sides for rectangle resizing and uniform interior pixels for solid fills. Use `--keep-colors` to preserve the chosen palette. The script skips ambiguous matches, overlaps and very small nodes. It accepts a round only when a fresh render improves the overall error without worsening any changed node's comparison region. The default limit is three rounds (`--rounds 1..10`). The tool leaves text content and edge definitions unchanged. Cropped references, nested diagrams, missing shapes and OCR errors need manual or agent review.
+The script compares images on the JSON canvas with the long side capped at 2048 pixels. It rejects aspect ratios differing by more than 1.5%. The default search radius is 32 comparison pixels (`--radius 1..128`). It uses local edges for translation, long straight sides for rectangle resizing and uniform interior pixels for solid fills. Use `--keep-colors` to preserve the chosen palette. Rectangular containers stay fixed while children may move within them without colliding. The default limit is three rounds (`--rounds 1..10`). The tool leaves text content and edge definitions unchanged.
 
-On this PID image the mean absolute RGB error stayed at 11.53 on a 0–255 scale. The tool retained the draft. The reviewed preview above comes from manual edits to the JSON.
+The script checks each node locally, renders overlapping comparison regions separately and retries without edits that fail to improve their region. A fresh Visio render must also reduce overall error. Each round reports `accepted_ids`, `rejected_ids` and `trials` with global error and local changes.
+
+On this PID image, edits to 16 nodes reduced mean absolute RGB error from 11.52 to 10.90 on a 0–255 scale (about 5.4%). See the [automatically refined preview](docs/images/pid-refined.png). The reviewed preview above comes from manual edits to the JSON.
 
 ### Verify the workflow
 

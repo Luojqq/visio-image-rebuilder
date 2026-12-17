@@ -63,6 +63,8 @@ The parser writes `diagram.json`. With `--render`, desktop Visio and PowerShell 
 
 Each run also writes `review.json`, a checklist of labels, connections, arrow directions, and traced contours whose semantics still need human verification. It does not provide OCR confidence or semantic recognition.
 
+To request an optional multimodal review, set `OPENAI_API_KEY` and add `--vision-review` to the parser command. The default model is `gpt-4o-mini`. Choose another with `--vision-model`, or set `OPENAI_BASE_URL` for a compatible API. This uploads the source image. Suggestions go to `review.json` and never overwrite the diagram model automatically.
+
 Use light backgrounds with dark borders. The parser adjusts detection scale using glyph heights, suppresses aligned lettering and maps coordinates back to source pixels. It detects rectangles, rounded boxes, ellipses, diamonds and solid fills. It handles orthogonal routes, straight diagonal links between nodes and regular horizontal or vertical dashes. Small symbols near open wire ends may be traced as independent paths, without inferring their meaning. Check labels, junctions, arrow directions and icons before delivery.
 
 ### Render the reviewed JSON
@@ -80,7 +82,7 @@ The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with lite
 
 - `canvas.dpi` sets the page dimensions in inches when both page overrides are omitted. The parser assumes 96 dpi.
 - `roundPx` sets a rectangle's corner radius. Use `dash` for the Visio line pattern (1 solid, 2 dashed), and `beginArrow` and `arrow` for the two ends.
-- An ordinary edge uses Visio routing. For an explicit route, specify `fromAnchor` and `toAnchor` as fractions of the node bounds from the top left, and `via` as an ordered list of bend points on the canvas. An omitted anchor on an explicit route defaults to the center. Aligned adjacent bends follow the endpoints. Interior bends stay fixed and explicit routes do not avoid obstacles automatically. Self-loops without a route receive a default loop above or below the node.
+- Ordinary edges use Visio routing. Set `routing: "automatic"` to let Visio recompute routes as nodes move and avoid shapes. For an explicit fixed route, specify `fromAnchor` and `toAnchor` as fractions of the node bounds from the top left, and `via` as an ordered list of bend points on the canvas. An omitted anchor on an explicit route defaults to the center. Aligned adjacent bends follow the endpoints. Fixed interior bends do not automatically avoid obstacles. Self-loops without a route receive a default loop above or below the node.
 - Use `paths[].points` for standalone polylines such as dividers and icons. These take at least two canvas points and have no glue.
 
 ### Refine the automatic draft
@@ -166,7 +168,7 @@ The command refuses to overwrite an existing file. Add `-Overwrite` when replaci
 
 `-Overwrite` clears and redraws only the selected page (default 1). Use a separate editing script for local edits. Connectors created with `Connect-VisioShapes` stay glued when shapes move.
 
-`visio_page_tools.ps1 -VsdxPath example.vsdx -InspectPackage` reports all pages in document order. `-PageIndex 2` limits the report to page 2. Exports use one selected page (default 1), including PDF. PPTX contains a single SVG picture. Existing export files at the requested destinations are replaced individually. Use a fresh output directory to keep older exports.
+`visio_page_tools.ps1 -VsdxPath example.vsdx -InspectPackage` reports all pages in document order. `-PageIndex 2` limits the report to page 2. Exports use one selected page (default 1), including PDF. PPTX currently contains a single embedded SVG graphic, not native PowerPoint shapes. Existing export files at the requested destinations are replaced individually. Use a fresh output directory to keep older exports.
 
 Run the integration checks with PowerShell 7. Add `-WithPowerPoint` to exercise PPTX export. Omit both switches for parameter tests without Office.
 

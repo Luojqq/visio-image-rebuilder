@@ -11,6 +11,11 @@ import cv2 as cv
 import numpy as np
 from PIL import Image, ImageOps
 
+try:
+    from .vision_review import review_image
+except ImportError:
+    from vision_review import review_image
+
 INK = '#242021'
 PEN = dict(stroke=INK, linePt=0.72)
 
@@ -598,6 +603,9 @@ def main():
     parser.add_argument('output', type=Path, help='New directory for diagram.json and optional exports')
     parser.add_argument('--language', default='en-US', help='Installed Windows OCR language')
     parser.add_argument('--no-ocr', action='store_true', help='Detect geometry only')
+    parser.add_argument('--vision-review', action='store_true',
+                        help='Upload the source image for optional multimodal semantic review')
+    parser.add_argument('--vision-model', default='gpt-4o-mini', help='Model for --vision-review')
     parser.add_argument('--render', action='store_true', help='Also create Visio and PNG files')
     args = parser.parse_args()
     if args.output.exists():
@@ -611,8 +619,10 @@ def main():
     path = args.output / 'diagram.json'
     path.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding='utf-8')
     review_path = args.output / 'review.json'
-    review_path.write_text(json.dumps(review_report(model, args.image, None if args.no_ocr else args.language),
-                                       ensure_ascii=False, indent=2), encoding='utf-8')
+    report = review_report(model, args.image, None if args.no_ocr else args.language)
+    if args.vision_review:
+        report['online_review'] = review_image(args.image, args.vision_model)
+    review_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f"Saved {path} ({len(model['nodes'])} nodes, {len(model['edges'])} connections). "
           f'Review checklist saved to {review_path}.')
     if args.render:

@@ -144,7 +144,9 @@ function Draw-VisioDiagram($Diagram) {
             $routeSpec | Add-Member -NotePropertyName toAnchor -NotePropertyValue @(0.75, $anchorY) -Force
             $routeSpec | Add-Member -NotePropertyName via -NotePropertyValue $viaPoints -Force
         }
-        if ($routeSpec.fromAnchor -or $routeSpec.toAnchor -or $routeSpec.via.Count) {
+        if ($edge.routing -eq 'automatic' -and $edge.from -ne $edge.to) {
+            $wire = Connect-VisioShapes $shapes[$edge.from] $shapes[$edge.to]
+        } elseif ($routeSpec.fromAnchor -or $routeSpec.toAnchor -or $routeSpec.via.Count) {
             $wire = New-VisioRoute $routeSpec $shapes[$edge.from] $shapes[$edge.to]
         } else {
             $wire = Connect-VisioShapes $shapes[$edge.from] $shapes[$edge.to]

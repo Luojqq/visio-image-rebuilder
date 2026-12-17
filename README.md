@@ -56,7 +56,9 @@ python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --re
 
 每次解析还会生成 `review.json` 校对清单，列出待核对的文字、连线与箭头，以及尚未判定语义的描摹路径。该清单能帮助人工复核，但不代表 OCR 置信度或语义识别结果。
 
-解析器适合浅底、深色边框的框图。它按字形大小调整检测分辨率，过滤成行的文字笔画，再将坐标还原到原图。支持矩形、圆角矩形、椭圆、菱形和纯色填充。除横竖折线外，还能识别两端靠近节点的直斜线和规则的横竖虚线。部分开放线端附近的小图标可描成独立路径，但不能识别图标含义。请核对文字、箭头方向、分支和图标，尤其是线条相交或原图模糊的区域。
+解析器适合浅底、深色边框的框图。它按字形大小调整检测分辨率，过滤成行的文字笔画，再将坐标还原到原图。支持矩形、圆角矩形、椭圆、菱形和纯色填充。除横竖折线外，还能识别两端靠近节点的直斜线和规则的横竖虚线。部分开放线端附近的小图标可描成独立路径，但不能识别图标含义。请核对文字、箭头方向、分支和图标，尤其是线条相交或原图模糊的区域。加 `--vision-review` 可调用多模态模型辅助审查，源图会上传到配置的服务，结果写入 `review.json`，不会自动覆盖图表 JSON。
+
+配置 `OPENAI_API_KEY` 后显式运行 `python scripts/image_to_diagram.py source.png outputs/draft --vision-review`。默认使用 `gpt-4o-mini`，可用 `--vision-model` 修改模型，或用 `OPENAI_BASE_URL` 设置兼容接口。在线审查会上传原图。模型输出是复核建议，仍需人工确认。
 
 ### 用校对版 JSON 重绘
 
@@ -94,7 +96,7 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 - 节点 ID 不可重复，连线端点需与 ID 大小写一致。`from` 与 `to` 可指向同一节点以创建自环，也可用 `via` 自定义回路。完整字段见 [JSON Schema](scripts/diagram.schema.json)。
 - `canvas.dpi` 用于将画布尺寸换算成英寸，未指定纸张宽高时生效。图片解析器默认使用 96。
 - 矩形用 `roundPx` 指定圆角半径。边框、连线和路径用 `dash` 选择 Visio 线型，1 为实线，2 为虚线。`beginArrow` 和 `arrow` 分别设置起点、终点箭头，0 表示无箭头。
-- 普通 `edges` 由 Visio 自动布线。要指定走线，可用 `fromAnchor`、`toAnchor` 设置节点内的相对坐标（左上角为 `[0,0]`，右侧中点为 `[1,0.5]`），用 `via` 按顺序列出画布上的拐点。指定走线后，未指定的锚点默认在节点中心。中间拐点保留原位，连接线不会自动避障。自环未指定路线时，会在节点上方或下方生成默认回路。
+- 普通 `edges` 由 Visio 自动布线。设置 `routing: "automatic"` 可让 Visio 按移动的节点重新计算路线并绕开图形。要指定固定走线，可用 `fromAnchor`、`toAnchor` 设置节点内的相对坐标（左上角为 `[0,0]`，右侧中点为 `[1,0.5]`），用 `via` 按顺序列出画布上的拐点。指定走线后，未指定的锚点默认在节点中心。固定中间拐点不自动避障。自环未指定路线时，会在节点上方或下方生成默认回路。
 - 独立图标和分隔线用 `paths[].points` 指定至少两个画布坐标点。独立路径不会跟随节点。
 
 ## 自动视觉纠错
@@ -129,7 +131,7 @@ pwsh -NoProfile -File scripts/visio_page_tools.ps1 `
   -InspectPackage
 ```
 
-用 `-PageIndex 2` 选择第二页。导出格式以逗号分隔，例如 `-ExportFormats png,svg,pdf`。PPTX 使用嵌入 SVG 的单张图片，并非原生 PowerPoint 形状。
+用 `-PageIndex 2` 选择第二页。导出格式以逗号分隔，例如 `-ExportFormats png,svg,pdf`。PPTX 目前使用嵌入 SVG 的单张图形，尚未转换成 PowerPoint 原生形状。
 
 ## 测试
 

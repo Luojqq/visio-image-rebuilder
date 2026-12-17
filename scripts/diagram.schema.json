@@ -50,7 +50,8 @@
         "arrow": {"$ref": "#/$defs/arrow"}, "beginArrow": {"$ref": "#/$defs/arrow"},
         "dash": {"$ref": "#/$defs/dash"},
         "fromAnchor": {"$ref": "#/$defs/anchor"}, "toAnchor": {"$ref": "#/$defs/anchor"},
-        "via": {"type": "array", "items": {"$ref": "#/$defs/point"}}
+        "via": {"type": "array", "items": {"$ref": "#/$defs/point"}},
+        "routing": {"enum": ["explicit", "automatic"]}
       }
     },
     "path": {

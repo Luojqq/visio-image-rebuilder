@@ -98,6 +98,52 @@ try {
     foreach ($format in $formats) {
         Assert-Result ((Get-Item -LiteralPath (Join-Path $dir "drawing.$format")).Length -gt 0) "Missing $format"
     }
+    if ($WithPowerPoint) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $pptx = [IO.Compression.ZipFile]::OpenRead((Join-Path $dir 'drawing.pptx'))
+        try {
+            $entry = $pptx.GetEntry('ppt/slides/slide1.xml')
+            Assert-Result ($null -ne $entry) 'PPTX slide XML missing'
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { [xml]$slideXml = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $ns = [Xml.XmlNamespaceManager]::new($slideXml.NameTable)
+            $ns.AddNamespace('p', 'http://schemas.openxmlformats.org/presentationml/2006/main')
+            $ns.AddNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main')
+            $nativeShapeCount = $slideXml.SelectNodes('//*[local-name()="sp" and namespace-uri()="http://schemas.openxmlformats.org/presentationml/2006/main"]').Count
+            Assert-Result ($nativeShapeCount -eq 3 -and $slideXml.SelectNodes("//p:cxnSp", $ns).Count -eq 2) "Expected 3 editable shapes and 2 lines (found $nativeShapeCount)"
+            Assert-Result ($slideXml.SelectNodes('//*[local-name()="pic" and namespace-uri()="http://schemas.openxmlformats.org/presentationml/2006/main"]').Count -eq 0) 'PPTX contains a flattened picture'
+            Assert-Result ($slideXml.SelectNodes('//a:t[text()="提交申请"]', $ns).Count -gt 0) 'Editable PPTX text missing'
+        } finally { $pptx.Dispose() }
+        # Confirm that edits persist independently of the freeform.
+        $v = New-Object -ComObject Visio.InvisibleApp
+        $d = $v.Documents.Add('')
+        try {
+            $page = $d.Pages.Item(1)
+            $node = $page.DrawRectangle(1,2,3,3)
+            $node.Text = 'Editable'
+            $pathShape = $page.DrawPolyline([double[]]@(1,1,2,1.5,3,1,4,1.5),0)
+            $pathShape.NameU = 'path_1'
+            $pathShape.CellsU('FillPattern').FormulaU = '0'
+            Export-VisioPptx $page "$dir/test.pptx"
+        } finally { $d.Saved = $true; $d.Close(); $v.Quit() }
+        $app = New-Object -ComObject PowerPoint.Application
+        $deck = $app.Presentations.Open("$dir/test.pptx",0,0,0)
+        try {
+            $node = $deck.Slides.Item(1).Shapes.Item(1)
+            $node.TextFrame.TextRange.Text = 'Changed'
+            $node.Left = 110
+            $deck.SaveAs("$dir/edited.pptx",24)
+        } finally { $deck.Saved = -1; $deck.Close() }
+        $deck = $app.Presentations.Open("$dir/edited.pptx",-1,0,0)
+        try {
+            $objects = $deck.Slides.Item(1).Shapes
+            $node = $objects.Item(1)
+            Assert-Result ($objects.Item(2).Nodes.Count -eq 4) 'Lost freeform bends'
+            Assert-Result ($node.TextFrame.TextRange.Text -eq 'Changed') 'Text edit lost'
+            Assert-Result ([math]::Abs($node.Left - 110) -lt 0.1) 'Position edit lost'
+            'PASS: edit and reopen PowerPoint shapes and freeform'
+        } finally { $deck.Close() }
+    }
     if (Get-Command pdftotext -ErrorAction SilentlyContinue) {
         $text = & pdftotext -enc UTF-8 (Join-Path $dir 'drawing.pdf') -
         Assert-Result ($LASTEXITCODE -eq 0 -and $text -and !($text -match 'KEEP-FIRST')) 'PDF included the wrong page'
@@ -105,7 +151,7 @@ try {
     Assert-Result (!(Get-ChildItem -LiteralPath $dir -Filter 'rebuild-*')) 'Leftover staged file'
     Write-Output 'PASS: page order, backup integrity, selected page rebuild, inspection and exports'
 } finally {
-    if ([IO.Directory]::Exists($dir)) {
+    if ([IO.Directory]::Exists($dir) -and !$env:KEEP_VISIO_TEST_OUTPUT) {
         $resolved = (Resolve-Path -LiteralPath $dir).ProviderPath
         if ($resolved -eq [IO.Path]::GetFullPath($dir) -and (Split-Path -Leaf $resolved) -match '^visio-test-[0-9a-f]{32}$') {
             Remove-Item -LiteralPath $resolved -Recurse -Force

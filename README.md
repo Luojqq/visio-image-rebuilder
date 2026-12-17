@@ -131,7 +131,7 @@ pwsh -NoProfile -File scripts/visio_page_tools.ps1 `
   -InspectPackage
 ```
 
-用 `-PageIndex 2` 选择第二页。导出格式以逗号分隔，例如 `-ExportFormats png,svg,pdf`。PPTX 目前使用嵌入 SVG 的单张图形，尚未转换成 PowerPoint 原生形状。
+用 `-PageIndex 2` 选择第二页。导出格式以逗号分隔，例如 `-ExportFormats png,svg,pdf`。PPTX 使用可编辑的 PowerPoint 原生形状、文字、直线和自由曲线。连线按端点绘制，不保留动态粘附和自动折线。复杂图形和样式可能与原图有差异。
 
 ## 测试
 

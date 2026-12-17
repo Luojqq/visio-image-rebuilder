@@ -119,6 +119,7 @@ function Draw-VisioDiagram($Diagram) {
     foreach ($path in $Diagram.paths) {
         $coords = [double[]]@(foreach ($p in $path.points) { VX $p[0]; VY $p[1] })
         $line = $script:Page.DrawPolyline($coords, 0)
+        $line.NameU = "path_$($line.ID)"
         Set-Cell $line 'FillPattern' '0'
         Set-VisioLineStyle $line $path 0
     }

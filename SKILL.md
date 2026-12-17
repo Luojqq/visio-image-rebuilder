@@ -91,7 +91,7 @@ Use this mode for repeated Chinese engineering, tender, bid, QA/QC, supervision,
    - Use `scripts/visio_page_tools.ps1` for export-only jobs.
    - Use `scripts/visio_rebuild_scaffold.ps1` with `-ExportFormats` for rebuilds that should immediately create deliverables.
    - Prefer SVG for vector web/manuscript handoff, PDF for review/print, and PPTX for presentation decks.
-   - For PPTX, use PowerPoint COM when available; the generated slide contains the Visio page render, usually inserted from SVG.
+   - For PPTX, use PowerPoint COM when available; check editable shapes, text and lines on the generated slide.
 
 6. Verify without overtrusting a single signal.
    - For high-fidelity scientific or publication figures, export at least one preview after editing when possible.

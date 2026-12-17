@@ -571,6 +571,27 @@ def parse(image, language='en-US'):
     return restore_units(model, original_w, original_h)
 
 
+def review_report(model, source, language):
+    """List recognition decisions that need human semantic verification."""
+    labels = [{'node': node['id'], 'text': node.get('text', ''),
+               'status': 'needs_manual_review'}
+              for node in model['nodes'] if node.get('text')]
+    edges = [{'index': index, 'from': edge['from'], 'to': edge['to'],
+              'beginArrow': edge.get('beginArrow', 0), 'arrow': edge.get('arrow', 0),
+              'status': 'needs_manual_review'}
+             for index, edge in enumerate(model['edges'], 1)]
+    icons = [{'path': index, 'status': 'contour_only', 'meaning': None}
+             for index, _ in enumerate(model.get('paths', []), 1)]
+    return {
+        'source': str(source),
+        'ocr': {'engine': 'Windows OCR' if language else None,
+                'language': language, 'labels': labels},
+        'connectivity': edges,
+        'traced_paths': icons,
+        'notice': 'Geometry checks do not validate OCR text, arrow direction, junction semantics, or icon meaning.'
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=Path)
@@ -589,8 +610,11 @@ def main():
     args.output.mkdir(parents=True)
     path = args.output / 'diagram.json'
     path.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding='utf-8')
+    review_path = args.output / 'review.json'
+    review_path.write_text(json.dumps(review_report(model, args.image, None if args.no_ocr else args.language),
+                                       ensure_ascii=False, indent=2), encoding='utf-8')
     print(f"Saved {path} ({len(model['nodes'])} nodes, {len(model['edges'])} connections). "
-          'Review labels, arrow directions and junctions.')
+          f'Review checklist saved to {review_path}.')
     if args.render:
         subprocess.run(['pwsh', '-NoProfile', '-File', str(Path(__file__).with_name('visio_rebuild_scaffold.ps1')),
                         '-DiagramPath', str(path), '-VsdxPath', str(path.with_suffix('.vsdx')),

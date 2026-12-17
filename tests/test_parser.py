@@ -184,3 +184,14 @@ class ParserTests(unittest.TestCase):
     def test_blank_image(self):
         with self.assertRaisesRegex(ValueError, 'No blocks'):
             parser.parse(np.full((160, 300), 255, np.uint8), None)
+
+    def test_review_report_flags_text_arrows_and_unclassified_paths(self):
+        model = {'nodes': [{'id': 'n1', 'text': 'Input'}, {'id': 'n2'}],
+                 'edges': [{'from': 'n1', 'to': 'n2', 'arrow': 4}],
+                 'paths': [{'points': [[1, 2], [3, 4]]}]}
+        report = parser.review_report(model, 'reference.png', 'en-US')
+        self.assertEqual(report['ocr']['labels'], [
+            {'node': 'n1', 'text': 'Input', 'status': 'needs_manual_review'}])
+        self.assertEqual(report['connectivity'][0]['status'], 'needs_manual_review')
+        self.assertEqual(report['traced_paths'][0], {
+            'path': 1, 'status': 'contour_only', 'meaning': None})

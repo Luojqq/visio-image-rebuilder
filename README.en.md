@@ -61,6 +61,8 @@ python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --re
 
 The parser writes `diagram.json`. With `--render`, desktop Visio and PowerShell 7.5+ also produce `diagram.vsdx` and `diagram.png`. Local Windows OCR defaults to `en-US`. Select an installed language with `--language zh-CN` or use `--no-ocr` for geometry only. Omit `--render` to generate JSON without Visio.
 
+Each run also writes `review.json`, a checklist of labels, connections, arrow directions, and traced contours whose semantics still need human verification. It does not provide OCR confidence or semantic recognition.
+
 Use light backgrounds with dark borders. The parser adjusts detection scale using glyph heights, suppresses aligned lettering and maps coordinates back to source pixels. It detects rectangles, rounded boxes, ellipses, diamonds and solid fills. It handles orthogonal routes, straight diagonal links between nodes and regular horizontal or vertical dashes. Small symbols near open wire ends may be traced as independent paths, without inferring their meaning. Check labels, junctions, arrow directions and icons before delivery.
 
 ### Render the reviewed JSON

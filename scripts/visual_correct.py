@@ -12,11 +12,22 @@ import numpy as np
 from PIL import Image, ImageOps
 
 
-def load_image(path, size):
+def load_image(path, size, aspect_mode='fit'):
     with Image.open(path) as source:
         image = ImageOps.exif_transpose(source).convert('RGBA')
-        if abs(image.width * size[1] / (image.height * size[0]) - 1) > 0.015:
+        delta = abs(image.width * size[1] / (image.height * size[0]) - 1)
+        if aspect_mode == 'strict' and delta > 0.015:
             raise ValueError(f'{path} does not match the canvas aspect ratio. Check cropping.')
+        if aspect_mode == 'stretch':
+            image = image.resize(size, Image.Resampling.LANCZOS)
+        elif aspect_mode == 'fit':
+            image.thumbnail(size, Image.Resampling.LANCZOS)
+            fitted = Image.new('RGBA', size, 'white')
+            fitted.alpha_composite(image, ((size[0] - image.width) // 2,
+                                           (size[1] - image.height) // 2))
+            image = fitted
+        elif aspect_mode != 'strict':
+            raise ValueError(f'Unknown aspect mode: {aspect_mode}')
         white = Image.new('RGB', image.size, 'white')
         white.paste(image, mask=image.getchannel('A'))
         return np.asarray(white.resize(size, Image.Resampling.LANCZOS), dtype=np.float32)
@@ -235,7 +246,7 @@ def verify_changes(diagram, changes, reference, preview, error, temp, record):
     return best, diagram, preview, error
 
 
-def correct(model, source, output, rounds=3, radius=32, recolor=True):
+def correct(model, source, output, rounds=3, radius=32, recolor=True, aspect_mode='fit'):
     if output.exists():
         raise FileExistsError(f'Choose a new output directory: {output}')
     diagram = json.loads(model.read_text(encoding='utf-8-sig'))
@@ -248,7 +259,7 @@ def correct(model, source, output, rounds=3, radius=32, recolor=True):
         size = tuple(round(canvas[key] * ratio) for key in ('width', 'height'))
         if min(size) < 16:
             raise ValueError('Canvas too narrow for visual correction.')
-        reference = load_image(source, size)
+        reference = load_image(source, size, aspect_mode)
         preview = load_image(best / 'diagram.png', size)
         error = np.abs(preview - reference).mean(axis=2)
         report = {'initial_mae': float(error.mean()), 'comparison_size': size, 'rounds': []}
@@ -288,9 +299,12 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--rounds', type=int, default=3, choices=range(1, 11))
     parser.add_argument('--radius', type=int, default=32, help='Local search radius in comparison pixels')
+    parser.add_argument('--aspect-mode', choices=('fit', 'strict', 'stretch'), default='fit',
+                        help='Fit the reference with white margins, enforce the old 1.5%% limit, or stretch')
     parser.add_argument('--keep-colors', action='store_true')
     args = parser.parse_args()
     if not 1 <= args.radius <= 128:
         parser.error('radius must be between 1 and 128')
-    summary = correct(args.diagram, args.reference, args.output, args.rounds, args.radius, not args.keep_colors)
+    summary = correct(args.diagram, args.reference, args.output, args.rounds, args.radius,
+                      not args.keep_colors, args.aspect_mode)
     print(f"RGB MAE {summary['initial_mae']:.5f} -> {summary['final_mae']:.5f} ({summary['stop']})")

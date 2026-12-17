@@ -127,4 +127,15 @@ class VisualTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 visual.correct(model, reference, output)
             with self.assertRaisesRegex(ValueError, 'aspect ratio'):
-                visual.load_image(reference, (100, 100))
+                visual.load_image(reference, (100, 100), 'strict')
+
+    def test_aspect_fit_and_stretch_modes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / 'wide.png'
+            Image.new('RGB', (200, 100), 'black').save(source)
+            fitted = visual.load_image(source, (100, 100), 'fit')
+            stretched = visual.load_image(source, (100, 100), 'stretch')
+            self.assertEqual(fitted.shape, (100, 100, 3))
+            self.assertTrue(np.all(fitted[0] == 255))
+            self.assertTrue(np.all(fitted[25:75] == 0))
+            self.assertTrue(np.all(stretched == 0))

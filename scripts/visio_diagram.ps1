@@ -28,7 +28,6 @@ function Read-VisioDiagram([string]$Path) {
         foreach ($endpoint in $edge.from,$edge.to) {
             if ($ids[$endpoint] -cne $endpoint) { throw "Unknown edge endpoint '$endpoint'." }
         }
-        if ($edge.from -eq $edge.to) { throw "Self-loop on '$($edge.from)' is unsupported." }
     }
     return $diagram
 }
@@ -125,8 +124,28 @@ function Draw-VisioDiagram($Diagram) {
     }
     $index = 0
     foreach ($edge in $Diagram.edges) {
-        if ($edge.fromAnchor -or $edge.toAnchor -or $edge.via.Count) {
-            $wire = New-VisioRoute $edge $shapes[$edge.from] $shapes[$edge.to]
+        $routeSpec = $edge
+        if ($edge.from -eq $edge.to -and !$edge.via.Count) {
+            $node = $Diagram.nodes | Where-Object id -CEQ $edge.from | Select-Object -First 1
+            $x, $y, $w, $h = $node.bounds
+            $margin = [Math]::Max(12, [Math]::Min($w, $h) * 0.25)
+            $routeSpec = $edge | Select-Object *
+            if ($y -ge $margin) {
+                $anchorY = 0
+                $routeY = $y - $margin
+            } else {
+                $anchorY = 1
+                $routeY = $y + $h + $margin
+            }
+            $leftRouteX = $x + $w * 0.25
+            $rightRouteX = $x + $w * 0.75
+            $viaPoints = @(@($leftRouteX, $routeY), @($rightRouteX, $routeY))
+            $routeSpec | Add-Member -NotePropertyName fromAnchor -NotePropertyValue @(0.25, $anchorY) -Force
+            $routeSpec | Add-Member -NotePropertyName toAnchor -NotePropertyValue @(0.75, $anchorY) -Force
+            $routeSpec | Add-Member -NotePropertyName via -NotePropertyValue $viaPoints -Force
+        }
+        if ($routeSpec.fromAnchor -or $routeSpec.toAnchor -or $routeSpec.via.Count) {
+            $wire = New-VisioRoute $routeSpec $shapes[$edge.from] $shapes[$edge.to]
         } else {
             $wire = Connect-VisioShapes $shapes[$edge.from] $shapes[$edge.to]
         }

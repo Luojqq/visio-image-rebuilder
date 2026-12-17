@@ -24,6 +24,7 @@
 
 - 用 Visio 原生形状、文本和动态连接线重建图表，保持 `.vsdx` 可编辑。
 - 用 JSON 设置虚线、圆角、双向箭头和任意折线路径，绘制前自动校验。
+- 支持同一节点上的自环连接，并自动在节点上方或下方生成回路。
 - 对已有 JSON 和参考图执行有限的自动位置、矩形尺寸及纯色填充纠错。
 - 检查多页文档，按指定页面导出 PNG、SVG、PDF 和 PPTX。
 - 覆盖现有文件时先写入临时文件并校验；可选创建备份。
@@ -88,10 +89,10 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 
 - 使用 UTF-8，`canvas` 对应完整参考图。`bounds` 从左上角起算，依次为 `[左, 上, 宽, 高]`。宽高必须为正，形状不能超出画布。
 - `type` 支持 `rectangle`、`ellipse`、`diamond`（菱形）、`text`。`fontSize` 和 `linePt` 的单位是磅。设为 `locked: true` 的节点会跳过纠错，在 Visio 中仍可编辑。
-- 节点 ID 不可重复，连线端点需与 ID 大小写一致，暂不支持自环。完整字段见 [JSON Schema](scripts/diagram.schema.json)。
+- 节点 ID 不可重复，连线端点需与 ID 大小写一致。`from` 与 `to` 可指向同一节点以创建自环，也可用 `via` 自定义回路。完整字段见 [JSON Schema](scripts/diagram.schema.json)。
 - `canvas.dpi` 用于将画布尺寸换算成英寸，未指定纸张宽高时生效。图片解析器默认使用 96。
 - 矩形用 `roundPx` 指定圆角半径。边框、连线和路径用 `dash` 选择 Visio 线型，1 为实线，2 为虚线。`beginArrow` 和 `arrow` 分别设置起点、终点箭头，0 表示无箭头。
-- 普通 `edges` 由 Visio 自动布线。要指定走线，可用 `fromAnchor`、`toAnchor` 设置节点内的相对坐标（左上角为 `[0,0]`，右侧中点为 `[1,0.5]`），用 `via` 按顺序列出画布上的拐点。指定走线后，未指定的锚点默认在节点中心。中间拐点保留原位，连接线不会自动避障。
+- 普通 `edges` 由 Visio 自动布线。要指定走线，可用 `fromAnchor`、`toAnchor` 设置节点内的相对坐标（左上角为 `[0,0]`，右侧中点为 `[1,0.5]`），用 `via` 按顺序列出画布上的拐点。指定走线后，未指定的锚点默认在节点中心。中间拐点保留原位，连接线不会自动避障。自环未指定路线时，会在节点上方或下方生成默认回路。
 - 独立图标和分隔线用 `paths[].points` 指定至少两个画布坐标点。独立路径不会跟随节点。
 
 ## 自动视觉纠错
@@ -106,11 +107,13 @@ python scripts/visual_correct.py outputs/pid-auto/diagram.json examples/pid-sour
 
 程序按节点检查修改前后区域，分开渲染有重叠的比较区域，剔除局部无改善的修改，再用 Visio 验证保留的修改能否降低整图误差。`report.json` 的 `accepted_ids`、`rejected_ids` 分别列出每轮接受和拒绝的节点，`trials` 记录各次渲染的整图误差和局部变化。
 
+参考图片比例不同时，默认 `--aspect-mode fit` 会等比例缩放并在空白处补白。可用 `--aspect-mode strict` 保留 1.5% 的旧比例校验，或用 `--aspect-mode stretch` 强制拉伸。图片有裁剪或留白差异时仍需人工确认对齐。
+
 本次 PID 测试保留了 16 个节点的调整，RGB 平均绝对误差从 11.52 降到 10.90（0–255），降低约 5.4%。[查看自动纠错预览](docs/images/pid-refined.png)。上方的校对版由人工调整 JSON 后重新生成。
 
 ### 常见问题
 
-- **比例不匹配**：检查参考图是否被裁剪或添加了留白。参考图与比较画布的宽高比偏差超过 1.5% 时，程序会停止。
+- **比例不匹配**：默认会等比例适配并补白。使用 `--aspect-mode strict` 时，参考图与比较画布宽高比偏差超过 1.5% 会停止。裁剪差异仍需人工检查。
 - **不想改变配色**：在纠错命令末尾添加 `--keep-colors`。
 - **节点仍然错位**：查看 `report.json` 中每轮的 `review` 和 `accepted`，对照 `difference.png` 检查残差。默认最多 3 轮，搜索半径 32 个比较像素（比较图长边最多 2048 像素）。可用 `--rounds 5 --radius 48` 调整；偏移很大时先修改初始 JSON。
 

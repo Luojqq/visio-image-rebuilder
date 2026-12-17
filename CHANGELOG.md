@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow self-loop edges and create a default route around their node when no route is supplied.
+- Support fit, strict and stretch aspect-ratio modes during visual correction, with fit as the default.
 - Normalize detection scale, filter lettering and test PID connections and arrow directions across sizes and JPEG qualities.
 - Detect ellipses, diamonds, solid fills, diagonal links and regular dashed connectors. Trace small symbols near open wire ends and render editable diamonds in Visio.
 - Verify edits per node, preserve rectangular containment and report accepted and rejected changes with render errors.

@@ -26,6 +26,7 @@ At nine square sizes from 506 to 3036 pixels and four JPEG quality settings, the
 - Avoids using a full-page embedded screenshot as the final output.
 - Supports full figure reconstruction, style transfer, package inspection, and optional export to PNG/SVG/PDF/PPTX.
 - Provides PowerShell/Visio COM helpers for repeatable native-shape drawing.
+- Supports self-loop connectors with an automatically generated loop around the node.
 - Renders a versioned JSON diagram and optionally refines it against a reference image using Visio previews.
 - Handles Chinese labels safely by using Unicode escapes in generated PowerShell scripts.
 
@@ -73,11 +74,11 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 
 Omit `-ExportFormats png` for a VSDX alone. JSON-mode PNG export includes the reference canvas margins. The temporary frame used for export is absent from the saved document.
 
-The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with literal Unicode labels. `canvas.width` and `canvas.height` are the reference dimensions. Each `bounds` array contains `[left, top, width, height]` in canvas units, measured from the top left. Each node has a unique `id` and a `type` of `rectangle`, `ellipse`, `diamond` or `text`. `text` nodes have no visible border or fill. Node order determines drawing order. `fill` and `stroke` accept `#RRGGBB` or `none`. `fontSize` and `linePt` use points. Each edge connects `from` and `to` node IDs with dynamic glue. `arrow` accepts 0, 4 or 5. `locked` excludes a node from correction while leaving it editable in Visio.
+The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with literal Unicode labels. `canvas.width` and `canvas.height` are the reference dimensions. Each `bounds` array contains `[left, top, width, height]` in canvas units, measured from the top left. Each node has a unique `id` and a `type` of `rectangle`, `ellipse`, `diamond` or `text`. `text` nodes have no visible border or fill. Node order determines drawing order. `fill` and `stroke` accept `#RRGGBB` or `none`. `fontSize` and `linePt` use points. Each edge connects `from` and `to` node IDs with dynamic glue. Use the same ID for `from` and `to` for a self-loop. `arrow` accepts 0, 4 or 5. `locked` excludes a node from correction while leaving it editable in Visio.
 
 - `canvas.dpi` sets the page dimensions in inches when both page overrides are omitted. The parser assumes 96 dpi.
 - `roundPx` sets a rectangle's corner radius. Use `dash` for the Visio line pattern (1 solid, 2 dashed), and `beginArrow` and `arrow` for the two ends.
-- An ordinary edge uses Visio routing. For an explicit route, specify `fromAnchor` and `toAnchor` as fractions of the node bounds from the top left, and `via` as an ordered list of bend points on the canvas. An omitted anchor on an explicit route defaults to the center. Aligned adjacent bends follow the endpoints. Interior bends stay fixed and explicit routes do not avoid obstacles automatically.
+- An ordinary edge uses Visio routing. For an explicit route, specify `fromAnchor` and `toAnchor` as fractions of the node bounds from the top left, and `via` as an ordered list of bend points on the canvas. An omitted anchor on an explicit route defaults to the center. Aligned adjacent bends follow the endpoints. Interior bends stay fixed and explicit routes do not avoid obstacles automatically. Self-loops without a route receive a default loop above or below the node.
 - Use `paths[].points` for standalone polylines such as dividers and icons. These take at least two canvas points and have no glue.
 
 ### Refine the automatic draft
@@ -88,7 +89,7 @@ python scripts/visual_correct.py outputs/pid-auto/diagram.json examples/pid-sour
 
 For a real diagram, replace the first two arguments with your initial JSON and a matching PNG or JPEG. Use a fresh directory for the third argument. The script leaves both inputs unchanged. The result contains `diagram.json`, `diagram.vsdx`, `before.png`, `diagram.png`, a 4x amplified grayscale residual `difference.png` and `report.json`. The report lists proposed edits, acceptance, review IDs, stopping reason and mean absolute RGB error on the 0 to 255 scale. Lower values indicate closer pixel agreement. Check text and connectivity separately.
 
-The script compares images on the JSON canvas with the long side capped at 2048 pixels. It rejects aspect ratios differing by more than 1.5%. The default search radius is 32 comparison pixels (`--radius 1..128`). It uses local edges for translation, long straight sides for rectangle resizing and uniform interior pixels for solid fills. Use `--keep-colors` to preserve the chosen palette. Rectangular containers stay fixed while children may move within them without colliding. The default limit is three rounds (`--rounds 1..10`). The tool leaves text content and edge definitions unchanged.
+The script compares images on the JSON canvas with the long side capped at 2048 pixels. By default, `--aspect-mode fit` scales the image proportionally and pads the remaining area white. Use `--aspect-mode strict` to enforce the former 1.5% ratio limit, or `--aspect-mode stretch` to resize without preserving proportions. The default search radius is 32 comparison pixels (`--radius 1..128`). It uses local edges for translation, long straight sides for rectangle resizing and uniform interior pixels for solid fills. Use `--keep-colors` to preserve the chosen palette. Rectangular containers stay fixed while children may move within them without colliding. The default limit is three rounds (`--rounds 1..10`). The tool leaves text content and edge definitions unchanged.
 
 The script checks each node locally, renders overlapping comparison regions separately and retries without edits that fail to improve their region. A fresh Visio render must also reduce overall error. Each round reports `accepted_ids`, `rejected_ids` and `trials` with global error and local changes.
 

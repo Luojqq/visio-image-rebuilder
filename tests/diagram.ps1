@@ -23,7 +23,6 @@ function Assert-InvalidDiagram([scriptblock]$Mutation, [string]$Pattern) {
 try {
     Assert-InvalidDiagram { param($d) $d.nodes[1].id = 'TITLE' } 'Duplicate'
     Assert-InvalidDiagram { param($d) $d.edges[0].from = 'absent' } 'Unknown edge'
-    Assert-InvalidDiagram { param($d) $d.edges[0].from = 'model' } 'Self-loop'
     Assert-InvalidDiagram { param($d) $d.nodes[1].bounds[2] = 0 } 'bounds'
     Assert-InvalidDiagram { param($d) $d.nodes[1].bounds[0] = 900 } 'bounds'
     Assert-InvalidDiagram { param($d) $d.nodes[1].fill = 'invalid' } '.*'
@@ -34,6 +33,11 @@ try {
     Assert-InvalidDiagram { param($d) $d | Add-Member paths @(@{points=@(@(0,0),@(901,50))}) } 'outside canvas'
     $pidModel = Join-Path $root 'examples/pid.json'
     $reviewed = Read-VisioDiagram $pidModel
+    $selfLoop = Get-Content -LiteralPath $example -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+    $selfLoop.edges[0].to = $selfLoop.edges[0].from
+    $selfPath = Join-Path $dir 'self-loop.json'
+    $selfLoop | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $selfPath -Encoding utf8
+    Read-VisioDiagram $selfPath | Out-Null
     Write-Output 'PASS: schema, bounds, unique ids and edge validation'
     if (!$WithVisio) { return }
 
@@ -74,6 +78,12 @@ try {
             if ($color.Name.Substring(2) -ne $pixel[2]) { throw "Unexpected fill at $pixel`: $color" }
         }
     } finally { $bitmap.Dispose() }
+
+    $loopVsdx = Join-Path $dir 'self-loop.vsdx'
+    & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') -DiagramPath $selfPath -VsdxPath $loopVsdx
+    $loopStats = Get-VisioPageReport $loopVsdx
+    if ($loopStats.BoundConnectors -ne 2) { throw 'Self-loop endpoints were not both glued.' }
+    Write-Output 'PASS: self-loop renders with both ends glued to its node'
 
     $drawing = Join-Path $dir 'pid.vsdx'
     & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') -DiagramPath $pidModel -VsdxPath $drawing

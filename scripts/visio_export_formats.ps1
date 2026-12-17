@@ -97,6 +97,16 @@ function Test-VisioFreeform($Shape) {
         $Shape.CellsSRC(10, 2, 2).FormulaU.Split(',').Count -ne 8)
 }
 
+function Get-PptConnectionSite($Node, [double]$X, [double]$Y) {
+    # PowerPoint numbers these shapes counterclockwise from the top.
+    $dx = ($X - $Node.Left) / $Node.Width - 0.5
+    $dy = ($Y - $Node.Top) / $Node.Height - 0.5
+    $count = [int]$Node.ConnectionSiteCount
+    $angle = [Math]::Atan2(-$dx, -$dy)
+    $index = [int][Math]::Round($angle * $count / (2 * [Math]::PI))
+    return 1 + (($index + $count) % $count)
+}
+
 function Export-VisioPptx {
     param(
         [Parameter(Mandatory=$true)]
@@ -133,6 +143,7 @@ function Export-VisioPptx {
 
         # 12 = ppLayoutBlank, 24 = ppSaveAsOpenXMLPresentation.
         $slide = $presentation.Slides.Add(1, 12)
+        $nodes = @{}
 
         foreach ($source in $Page.Shapes) {
             if ($source.OneD -or (Test-VisioFreeform $source)) { continue }
@@ -150,6 +161,7 @@ function Export-VisioPptx {
             else { $kind = $msoRectangle }
 
             $target = $slide.Shapes.AddShape($kind, $left, $top, $width, $height)
+            $nodes[[int]$source.ID] = $target
             $fillPattern = [double]$source.CellsU('FillPattern').ResultIU
             if ($fillPattern -eq 0) { $target.Fill.Visible = 0 }
             else {
@@ -185,7 +197,39 @@ function Export-VisioPptx {
             $y1 = $pageHeightPt - ([double]$source.CellsU('BeginY').ResultIU) * 72.0
             $x2 = ([double]$source.CellsU('EndX').ResultIU) * 72.0
             $y2 = $pageHeightPt - ([double]$source.CellsU('EndY').ResultIU) * 72.0
-            $connector = $slide.Shapes.AddLine($x1, $y1, $x2, $y2)
+            $ends = @{}
+            $automatic = $true
+            foreach ($link in $source.Connects) {
+                $node = $nodes[[int]$link.ToSheet.ID]
+                if (!$node -or $node.ConnectionSiteCount -lt 1) { continue }
+                # visBegin / visEnd identify endpoints independently of cell localization.
+                if ($link.FromPart -eq 9) {
+                    $ends.Begin = $node
+                    $beginSite = Get-PptConnectionSite $node $x1 $y1
+                } elseif ($link.FromPart -eq 12) {
+                    $ends.End = $node
+                    $endSite = Get-PptConnectionSite $node $x2 $y2
+                } else { continue }
+                if ($link.ToCell.Name -ne 'PinX') { $automatic = $false }
+            }
+            if (!$ends.Count) {
+                $connector = $slide.Shapes.AddLine($x1, $y1, $x2, $y2)
+            } else {
+                # msoConnectorElbow keeps bends editable when a node moves.
+                $connector = $slide.Shapes.AddConnector(2, $x1, $y1, $x2, $y2)
+                $binding = $connector.ConnectorFormat
+                if ($ends.Begin) { $binding.BeginConnect($ends.Begin, $beginSite) }
+                if ($ends.End) { $binding.EndConnect($ends.End, $endSite) }
+                if ($ends.Count -eq 2) {
+                    if ($ends.Begin.Id -eq $ends.End.Id) {
+                        if ($beginSite -eq $endSite) {
+                            $binding.EndConnect($ends.End, (1 + $beginSite % $ends.End.ConnectionSiteCount))
+                        }
+                    } elseif ($automatic) {
+                        $connector.RerouteConnections()
+                    }
+                }
+            }
             $connector.Line.ForeColor.RGB = ConvertTo-PowerPointColor $source 'LineColor' 0
             $connector.Line.Weight = [Math]::Max(0.25, [double]$source.CellsU('LineWeight').ResultIU * 72.0)
             if ([double]$source.CellsU('LinePattern').ResultIU -eq 2) { $connector.Line.DashStyle = 4 }

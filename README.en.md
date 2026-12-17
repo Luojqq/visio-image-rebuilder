@@ -168,7 +168,9 @@ The command refuses to overwrite an existing file. Add `-Overwrite` when replaci
 
 `-Overwrite` clears and redraws only the selected page (default 1). Use a separate editing script for local edits. Connectors created with `Connect-VisioShapes` stay glued when shapes move.
 
-`visio_page_tools.ps1 -VsdxPath example.vsdx -InspectPackage` reports all pages in document order. `-PageIndex 2` limits the report to page 2. Exports use one selected page (default 1), including PDF. PPTX uses editable PowerPoint shapes, text, lines and freeforms. Lines join endpoints without dynamic glue or automatic bends. Complex geometry and styles may differ. Existing export files at the requested destinations are replaced individually. Use a fresh output directory to keep older exports.
+`visio_page_tools.ps1 -VsdxPath example.vsdx -InspectPackage` reports all pages in document order. `-PageIndex 2` limits the report to page 2. Exports use one selected page (default 1), including PDF. Existing export files at the requested destinations are replaced individually. Use a fresh output directory to keep older exports.
+
+PPTX uses editable PowerPoint shapes, text, connectors and freeforms. Attached endpoints follow exported nodes. PowerPoint routes automatic connections as elbows and selects connection sites. Explicit anchors map to the closest available direction. Unattached lines remain independent. Check complex diagrams because manual bends and obstacle avoidance can differ from Visio.
 
 Run the integration checks with PowerShell 7. Add `-WithPowerPoint` to exercise PPTX export. Omit both switches for parameter tests without Office.
 

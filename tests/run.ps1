@@ -113,7 +113,36 @@ try {
             Assert-Result ($nativeShapeCount -eq 3 -and $slideXml.SelectNodes("//p:cxnSp", $ns).Count -eq 2) "Expected 3 editable shapes and 2 lines (found $nativeShapeCount)"
             Assert-Result ($slideXml.SelectNodes('//*[local-name()="pic" and namespace-uri()="http://schemas.openxmlformats.org/presentationml/2006/main"]').Count -eq 0) 'PPTX contains a flattened picture'
             Assert-Result ($slideXml.SelectNodes('//a:t[text()="提交申请"]', $ns).Count -gt 0) 'Editable PPTX text missing'
+            foreach ($wire in $slideXml.SelectNodes('//p:cxnSp', $ns)) {
+                Assert-Result ($wire.SelectNodes('.//a:stCxn', $ns).Count -eq 1) 'Missing start attachment'
+                Assert-Result ($wire.SelectNodes('.//a:endCxn', $ns).Count -eq 1) 'Missing end attachment'
+            }
         } finally { $pptx.Dispose() }
+        $ppt = New-Object -ComObject PowerPoint.Application
+        $deck = $ppt.Presentations.Open("$dir/drawing.pptx",0,0,0)
+        try {
+            $wire = $deck.Slides.Item(1).Shapes.Item(4)
+            $binding = $wire.ConnectorFormat
+            $startId = $binding.BeginConnectedShape.Id
+            $endId = $binding.EndConnectedShape.Id
+            # Rotated connectors can store horizontal displacement as Height.
+            $oldSpan = [Math]::Sqrt($wire.Width * $wire.Width + $wire.Height * $wire.Height)
+            $startNode = $binding.BeginConnectedShape
+            $oldLeft = $startNode.Left
+            $startNode.Left = $oldLeft + 90
+            $deck.SaveAs("$dir/moved.pptx",24)
+        } finally { $deck.Saved = -1; $deck.Close() }
+        $deck = $ppt.Presentations.Open("$dir/moved.pptx",-1,0,0)
+        try {
+            $binding = $deck.Slides.Item(1).Shapes.Item(4).ConnectorFormat
+            $wire = $deck.Slides.Item(1).Shapes.Item(4)
+            $newSpan = [Math]::Sqrt($wire.Width * $wire.Width + $wire.Height * $wire.Height)
+            Write-Output "Connector span $oldSpan -> $newSpan"
+            Assert-Result ([Math]::Abs($newSpan - $oldSpan) -gt 1) 'Connector did not follow move'
+            Assert-Result ($binding.Type -eq 2) 'Expected elbow routing'
+            Assert-Result ($binding.BeginConnectedShape.Id -eq $startId -and $binding.EndConnectedShape.Id -eq $endId) 'Connection changed on reopen'
+            'PASS: PowerPoint connector follows move and survives reopening'
+        } finally { $deck.Close() }
         # Confirm that edits persist independently of the freeform.
         $v = New-Object -ComObject Visio.InvisibleApp
         $d = $v.Documents.Add('')

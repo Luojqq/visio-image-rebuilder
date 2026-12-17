@@ -131,7 +131,9 @@ pwsh -NoProfile -File scripts/visio_page_tools.ps1 `
   -InspectPackage
 ```
 
-用 `-PageIndex 2` 选择第二页。导出格式以逗号分隔，例如 `-ExportFormats png,svg,pdf`。PPTX 使用可编辑的 PowerPoint 原生形状、文字、直线和自由曲线。连线按端点绘制，不保留动态粘附和自动折线。复杂图形和样式可能与原图有差异。
+用 `-PageIndex 2` 选择第二页。导出格式以逗号分隔，例如 `-ExportFormats png,svg,pdf`。PPTX 使用可编辑的 PowerPoint 原生形状、文字、连接符和自由曲线。
+
+粘附到已导出节点的端点会随节点移动。自动连接由 PowerPoint 选择连接点并调整直角折线，指定锚点则映射到方向最接近的可用连接点。未粘附的线保持独立。手动折点和避障路径可能与 Visio 不同，复杂图请检查走线。
 
 ## 测试
 

@@ -82,6 +82,19 @@ function Set-VisioLineStyle($Shape, $Spec, [int]$DefaultArrow) {
 
 function Draw-VisioDiagram($Diagram) {
     $shapes = @{}
+    $containerIds = @{}
+    foreach ($outer in $Diagram.nodes) {
+        if ($outer.type -ne 'rectangle') { continue }
+        $ox, $oy, $ow, $oh = $outer.bounds
+        foreach ($inner in $Diagram.nodes) {
+            if ($inner.id -ceq $outer.id -or $inner.type -eq 'text') { continue }
+            $ix, $iy, $iw, $ih = $inner.bounds
+            if ($ix -ge $ox -and $iy -ge $oy -and ($ix + $iw) -le ($ox + $ow) -and ($iy + $ih) -le ($oy + $oh)) {
+                $containerIds[$outer.id] = $true
+                break
+            }
+        }
+    }
     foreach ($node in $Diagram.nodes) {
         $x, $y, $w, $h = $node.bounds
         $fill = ConvertTo-VisioColor ($node.fill ?? '#C6D8F0')
@@ -96,13 +109,15 @@ function Draw-VisioDiagram($Diagram) {
                     $mx, (VY ($y+$h)), (VX $x), $my, $mx, (VY $y))
                 $shape = $script:Page.DrawPolyline($coords, 0)
                 Style-Shape $shape $fill $line $weight ($node.dash ?? 1)
+                if ($fill -ne 'none' -or $line -ne 'none') { Set-Cell $shape 'ObjType' '1' }
             }
             'ellipse' {
                 $shape = OvalTL $x $y $w $h -fill $fill -line $line -linePt $weight
                 if ($line -ne 'none' -and $node.dash) { Set-Cell $shape 'LinePattern' $node.dash }
             }
-            'text' { $shape = RectTL $x $y $w $h -line 'none' -roundPx 0 }
+            'text' { $shape = RectTL $x $y $w $h -fill 'none' -line 'none' -roundPx 0 }
         }
+        if ($containerIds.ContainsKey($node.id)) { Set-Cell $shape 'ObjType' '0' }
         $shape.NameU = 'node_' + $node.id
         if ($node.text) {
             $font = 'FONT("{0}")' -f ($node.font ?? 'SimSun')

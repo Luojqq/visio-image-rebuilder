@@ -172,6 +172,116 @@ try {
             Assert-Result ([math]::Abs($node.Left - 110) -lt 0.1) 'Position edit lost'
             'PASS: edit and reopen PowerPoint shapes and freeform'
         } finally { $deck.Close() }
+
+        if ($PSVersionTable.PSVersion.Major -ge 7) {
+            # Verify manual bends, 5-segment detours, obstacle avoidance, aligned U-bend
+            # fallback and >5-segment freeform fallback in PPTX export.
+            $complexJson = Join-Path $dir 'complex.json'
+            @{
+                version = 1
+                canvas = @{ width = 880; height = 560; dpi = 96 }
+                nodes = @(
+                    @{ id = 'z1'; type = 'rectangle'; bounds = @(40, 60, 100, 60); text = 'Z1' }
+                    @{ id = 'z2'; type = 'rectangle'; bounds = @(360, 140, 100, 60); text = 'Z2' }
+                    @{ id = 'd1'; type = 'rectangle'; bounds = @(40, 240, 100, 60); text = 'D1' }
+                    @{ id = 'd2'; type = 'rectangle'; bounds = @(360, 320, 100, 60); text = 'D2' }
+                    @{ id = 'a1'; type = 'rectangle'; bounds = @(40, 420, 100, 60); text = 'A1' }
+                    @{ id = 'block'; type = 'rectangle'; bounds = @(200, 400, 100, 100); text = 'BLK' }
+                    @{ id = 'a2'; type = 'rectangle'; bounds = @(360, 420, 100, 60); text = 'A2' }
+                    @{ id = 'u1'; type = 'rectangle'; bounds = @(540, 60, 100, 60); text = 'U1' }
+                    @{ id = 'u2'; type = 'rectangle'; bounds = @(700, 60, 100, 60); text = 'U2' }
+                    @{ id = 'm1'; type = 'rectangle'; bounds = @(540, 240, 100, 60); text = 'M1' }
+                    @{ id = 'm2'; type = 'rectangle'; bounds = @(700, 420, 100, 60); text = 'M2' }
+                )
+                edges = @(
+                    @{ from = 'z1'; to = 'z2'; fromAnchor = @(1, 0.5); toAnchor = @(0, 0.5); via = @(@(190, 90), @(190, 170)) }
+                    @{ from = 'd1'; to = 'd2'; fromAnchor = @(1, 0.5); toAnchor = @(0, 0.5); via = @(@(190, 270), @(190, 210), @(310, 210), @(310, 350)) }
+                    @{ from = 'a1'; to = 'a2'; routing = 'automatic' }
+                    @{ from = 'u1'; to = 'u2'; fromAnchor = @(0.5, 1); toAnchor = @(0.5, 1); via = @(@(590, 160), @(750, 160)) }
+                    @{ from = 'm1'; to = 'm2'; fromAnchor = @(1, 0.5); toAnchor = @(0, 0.5); via = @(@(670, 270), @(670, 320), @(590, 320), @(590, 370), @(670, 370), @(670, 450)) }
+                )
+            } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $complexJson -Encoding utf8
+            $complexVsdx = Join-Path $dir 'complex.vsdx'
+            $complexPptx = Join-Path $dir 'complex.pptx'
+            & $draw -DiagramPath $complexJson -VsdxPath $complexVsdx -ExportFormats pptx -OutputDir $dir -OutputBaseName complex | Out-Null
+
+            $zip = [IO.Compression.ZipFile]::OpenRead($complexPptx)
+            try {
+                $reader = [IO.StreamReader]::new($zip.GetEntry('ppt/slides/slide1.xml').Open())
+                try { [xml]$cXml = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                $cNs = [Xml.XmlNamespaceManager]::new($cXml.NameTable)
+                $cNs.AddNamespace('p', 'http://schemas.openxmlformats.org/presentationml/2006/main')
+                $cNs.AddNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main')
+                $cxns = $cXml.SelectNodes('//p:cxnSp', $cNs)
+                Assert-Result ($cxns.Count -eq 4) "Expected 4 glued elbow connectors (Z3, D5, auto-avoid, U3), found $($cxns.Count)"
+                $b5 = $cXml.SelectNodes('//p:cxnSp[.//a:prstGeom[@prst="bentConnector5"]]', $cNs)
+                Assert-Result ($b5.Count -ge 1) 'Expected upgraded bentConnector5 for 5-segment manual detour'
+                Assert-Result ($b5.Item(0).SelectNodes('.//a:avLst/a:gd', $cNs).Count -eq 3) 'Expected 3 bend adjustments on bentConnector5'
+                $b4 = $cXml.SelectNodes('//p:cxnSp[.//a:prstGeom[@prst="bentConnector4"]]', $cNs)
+                Assert-Result ($b4.Count -ge 1 -and $b4.Item(0).SelectNodes('.//a:avLst/a:gd', $cNs).Count -eq 2) 'Expected bentConnector4 with 2 adjustments for obstacle avoidance detour'
+                $z3 = $cXml.SelectNodes('//p:cxnSp[.//a:prstGeom[@prst="bentConnector3"]]', $cNs)
+                Assert-Result ($z3.Count -ge 2) "Expected 2 bentConnector3 routes (Z3 and U3), found $($z3.Count)"
+                $z3Adj = $z3.Item(0).SelectSingleNode('.//a:avLst/a:gd[@name="adj1"]', $cNs)
+                Assert-Result ($null -ne $z3Adj -and $z3Adj.GetAttribute('fmla') -ne 'val 50000') 'Expected off-center adj1 on manual Z-bend'
+                foreach ($cxn in $cxns) {
+                    Assert-Result ($cxn.SelectNodes('.//a:stCxn', $cNs).Count -eq 1 -and $cxn.SelectNodes('.//a:endCxn', $cNs).Count -eq 1) 'Missing glue on complex connector'
+                }
+                $freeforms = $cXml.SelectNodes('//p:sp[.//a:custGeom]', $cNs)
+                Assert-Result ($freeforms.Count -eq 1) "Expected 1 editable freeform fallback (7-seg maze), found $($freeforms.Count)"
+            } finally { $zip.Dispose() }
+
+            $deck = $app.Presentations.Open($complexPptx, 0, 0, 0)
+            try {
+                $b5Shape = $null
+                $b4Shape = $null
+                $freeformCounts = @()
+                foreach ($sh in $deck.Slides.Item(1).Shapes) {
+                    if ($sh.Connector -eq -1 -and $sh.Adjustments.Count -eq 3) { $b5Shape = $sh }
+                    if ($sh.Connector -eq -1 -and $sh.Adjustments.Count -eq 2) { $b4Shape = $sh }
+                    if ($sh.Type -eq 5) { $freeformCounts += $sh.Nodes.Count }
+                }
+                Assert-Result ($null -ne $b5Shape) 'PowerPoint did not preserve bentConnector5 with 3 adjustments'
+                Assert-Result ($null -ne $b4Shape) 'PowerPoint did not preserve bentConnector4 with 2 adjustments'
+                Assert-Result ($freeformCounts -contains 8) "Unexpected freeform node counts: $($freeformCounts -join ',')"
+                $d1Id = $b5Shape.ConnectorFormat.BeginConnectedShape.Id
+                $d2Id = $b5Shape.ConnectorFormat.EndConnectedShape.Id
+                $b5Shape.ConnectorFormat.EndConnectedShape.Top += 40
+                $deck.SaveAs("$dir/complex-moved.pptx", 24)
+            } finally { $deck.Saved = -1; $deck.Close() }
+            $deck = $app.Presentations.Open("$dir/complex-moved.pptx", -1, 0, 0)
+            try {
+                $b5Reopen = $null
+                foreach ($sh in $deck.Slides.Item(1).Shapes) {
+                    if ($sh.Connector -eq -1 -and $sh.ConnectorFormat.BeginConnectedShape.Id -eq $d1Id -and $sh.ConnectorFormat.EndConnectedShape.Id -eq $d2Id) {
+                        $b5Reopen = $sh
+                    }
+                }
+                Assert-Result ($null -ne $b5Reopen) '5-segment connector lost glue after move and reopen'
+                Write-Output 'PASS: PowerPoint preserves manual bends, bentConnector5 detours, obstacle avoidance and freeform fallbacks'
+            } finally { $deck.Close() }
+        }
+
+        $pidVsdx = Join-Path (Split-Path -Parent $PSScriptRoot) 'examples/pid.vsdx'
+        if (Test-Path -LiteralPath $pidVsdx) {
+            Export-VisioDocumentFormats -VsdxPath $pidVsdx -Formats @('pptx') -OutputDir $dir -OutputBaseName 'pid' | Out-Null
+            $pidPptx = Join-Path $dir 'pid.pptx'
+            $zip = [IO.Compression.ZipFile]::OpenRead($pidPptx)
+            try {
+                $reader = [IO.StreamReader]::new($zip.GetEntry('ppt/slides/slide1.xml').Open())
+                try { [xml]$pXml = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                $pNs = [Xml.XmlNamespaceManager]::new($pXml.NameTable)
+                $pNs.AddNamespace('p', 'http://schemas.openxmlformats.org/presentationml/2006/main')
+                $pNs.AddNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main')
+                $pidCxns = $pXml.SelectNodes('//p:cxnSp', $pNs)
+                Assert-Result ($pidCxns.Count -eq 19) "Expected 19 glued connectors in PID PPTX, found $($pidCxns.Count)"
+                foreach ($cxn in $pidCxns) {
+                    Assert-Result ($cxn.SelectNodes('.//a:stCxn', $pNs).Count -eq 1 -and $cxn.SelectNodes('.//a:endCxn', $pNs).Count -eq 1) 'PID PPTX connector lost attachment'
+                }
+                $pidB4 = $pXml.SelectNodes('//p:cxnSp[.//a:prstGeom[@prst="bentConnector4"]]', $pNs)
+                Assert-Result ($pidB4.Count -ge 1 -and $pidB4.Item(0).SelectNodes('.//a:avLst/a:gd', $pNs).Count -eq 2) 'Expected PID edge_4 to preserve bentConnector4 with 2 bend adjustments'
+                Write-Output 'PASS: PID PPTX keeps all 19 glued connectors and preserves multi-segment bend presets'
+            } finally { $zip.Dispose() }
+        }
     }
     if (Get-Command pdftotext -ErrorAction SilentlyContinue) {
         $text = & pdftotext -enc UTF-8 (Join-Path $dir 'drawing.pdf') -

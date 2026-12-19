@@ -91,7 +91,7 @@ Use this mode for repeated Chinese engineering, tender, bid, QA/QC, supervision,
    - Use `scripts/visio_page_tools.ps1` for export-only jobs.
    - Use `scripts/visio_rebuild_scaffold.ps1` with `-ExportFormats` for rebuilds that should immediately create deliverables.
    - Prefer SVG for vector web/manuscript handoff, PDF for review/print, and PPTX for presentation decks.
-   - For PPTX, use PowerPoint COM. Check that attached elbow connectors follow their nodes and review manual bends, since PowerPoint routing may differ from Visio.
+   - For PPTX, use PowerPoint COM. Attached 2-to-5-segment orthogonal routes map to native `bentConnector2..5` presets with bend adjustments and live glue, while >5-segment or non-orthogonal detours fall back to editable freeforms. Check complex diagrams after export.
 
 6. Verify without overtrusting a single signal.
    - For high-fidelity scientific or publication figures, export at least one preview after editing when possible.

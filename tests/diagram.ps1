@@ -85,6 +85,23 @@ try {
     if ($loopStats.BoundConnectors -ne 2) { throw 'Self-loop endpoints were not both glued.' }
     Write-Output 'PASS: self-loop renders with both ends glued to its node'
 
+    $avoidJson = Join-Path $dir 'avoid.json'
+    @{
+        version = 1
+        canvas = @{ width = 800; height = 300; dpi = 96 }
+        nodes = @(
+            @{ id = 'container'; type = 'rectangle'; bounds = @(20, 20, 760, 260); fill = 'none'; dash = 2 }
+            @{ id = 'a'; type = 'rectangle'; bounds = @(60, 110, 120, 80); text = 'A' }
+            @{ id = 'obstacle'; type = 'rectangle'; bounds = @(340, 90, 120, 120); text = 'Block' }
+            @{ id = 'c'; type = 'rectangle'; bounds = @(620, 110, 120, 80); text = 'C' }
+        )
+        edges = @(
+            @{ from = 'a'; to = 'c'; routing = 'automatic' }
+        )
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $avoidJson -Encoding utf8
+    $avoidVsdx = Join-Path $dir 'avoid.vsdx'
+    & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') -DiagramPath $avoidJson -VsdxPath $avoidVsdx
+
     $drawing = Join-Path $dir 'pid.vsdx'
     & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') -DiagramPath $pidModel -VsdxPath $drawing
     $stats = Get-VisioPageReport $drawing
@@ -104,6 +121,16 @@ try {
         $doc.Close()
         $doc = $null
         Write-Output 'PASS: native diamond, solid fill and glued dashed connector'
+        $doc = $app.Documents.Open($avoidVsdx)
+        $shapes = $doc.Pages.Item(1).Shapes
+        if ($shapes.ItemU('node_container').CellsU('ObjType').ResultIU -ne 0 -or
+            $shapes.ItemU('node_obstacle').CellsU('ObjType').ResultIU -ne 1 -or
+            $shapes.ItemU('edge_1').RowCount(10) -le 3) {
+            throw 'Visio obstacle avoidance or container ObjType configuration failed.'
+        }
+        $doc.Close()
+        $doc = $null
+        Write-Output 'PASS: Visio container ObjType=0 and automatic obstacle avoidance around node'
         $doc = $app.Documents.Open($drawing)
         $shapes = $doc.Pages.Item(1).Shapes
         $target = $shapes.ItemU('node_switch')

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Mark Visio nodes as placeable obstacles (`ObjType=1`) while keeping enclosing container frames and text-only nodes non-blocking (`ObjType=0`) for reliable automatic obstacle avoidance.
+- Preserve Visio obstacle-avoidance detours and explicit `via` bends in PPTX export by mapping 2-to-5-segment orthogonal routes onto glued OOXML `bentConnector2..5` presets with computed bend adjustments, falling back to editable freeform polylines for >5-segment or non-orthogonal routes.
+- Export editable PowerPoint native shapes, text, glued elbow connectors, and freeforms instead of a flattened SVG picture.
 - Allow self-loop edges and create a default route around their node when no route is supplied.
 - Support fit, strict and stretch aspect-ratio modes during visual correction, with fit as the default.
 - Add an optional multimodal image-review report and a local checklist for OCR, connectors, arrows, and traced contours.

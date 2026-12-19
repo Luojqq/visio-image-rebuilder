@@ -137,6 +137,7 @@ function RectTL([double]$x, [double]$y, [double]$w, [double]$h, [string]$text = 
     Assert-CanvasBounds $x $y $w $h
     $s = $script:Page.DrawRectangle((VX $x), (VY ($y + $h)), (VX ($x + $w)), (VY $y))
     Style-Shape $s $fill $line $linePt $dash $roundPx
+    if ($fill -ne 'none' -or $line -ne 'none') { Set-Cell $s 'ObjType' '1' }
     if ($text -ne '') { Set-Text $s $text $size $C.Black $bold }
     return $s
 }
@@ -151,6 +152,7 @@ function OvalTL([double]$x, [double]$y, [double]$w, [double]$h, [string]$text = 
     Assert-CanvasBounds $x $y $w $h
     $s = $script:Page.DrawOval((VX $x), (VY ($y + $h)), (VX ($x + $w)), (VY $y))
     Style-Shape $s $fill $line $linePt 1 0
+    if ($fill -ne 'none' -or $line -ne 'none') { Set-Cell $s 'ObjType' '1' }
     if ($text -ne '') { Set-Text $s $text $size $C.Black $bold }
     return $s
 }

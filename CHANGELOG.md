@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a loopback-only Chinese workbench with drag-and-drop queues, node editing, undo, source comparison, Office previews, one-round refinement and batch ZIP downloads. Launch with Studio.cmd.
+
 - Detect dotted junctions, normalize faint and dark diagrams, retry tiny schematics and match OCR labels to shape interiors.
 - Add local visual scoring, ranked node errors and a score regression check during visual correction.
 

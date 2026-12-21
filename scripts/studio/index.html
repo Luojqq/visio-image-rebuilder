@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图纸工作台 · Visio Image Rebuilder</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body>
+<header><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#145e55"/><path stroke="white" stroke-width="2" fill="none" d="M12 10 H25 V25 H12"/><rect x="7" y="6" width="10" height="9" rx="2" fill="#adf1ca"/><circle cx="11" cy="25" r="5" fill="white"/></svg>
+<strong>图纸工作台</strong><span class="brand">Visio Image Rebuilder</span><span class="local">●　本机处理</span>
+<button id="exportAll" disabled>批量导出</button><button id="export" class="primary" disabled>↓　导出当前图</button></header>
+<main>
+<aside>
+<h2>图片队列 <span id="count">0</span></h2>
+<input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/bmp" multiple hidden>
+<button id="add" class="wide">＋　添加图片</button>
+<label>识别语言<select id="lang"><option value="en-US">英语 · en-US</option><option value="zh-CN">简体中文 · zh-CN</option><option value="off">仅图形</option></select></label>
+<div id="queue"></div><button id="bundle" class="wide" hidden>下载已导出文件 ZIP</button><button id="example">载入 PID 示例</button>
+</aside>
+<section id="workspace">
+<nav><div class="tabs"><button data-mode="draft" class="active">编辑</button><button data-mode="compare">对照</button><button data-mode="render">Visio 预览</button></div>
+<div class="tools"><button id="undo" disabled>撤销</button><button id="minus" aria-label="缩小">−</button><button id="zoom">适应</button><button id="plus" aria-label="放大">＋</button></div></nav>
+<div id="stage">
+<div id="empty">
+<svg width="230" height="114" viewBox="0 0 230 114" aria-hidden="true">
+<g fill="none" stroke="#39887a" stroke-width="2"><path d="M49 57H95M135 57H156V22H182M156 57V92H182"/><rect x="4" y="41" width="49" height="32" rx="16" fill="#def4e9"/><path d="M110 29L138 57L110 85L82 57Z" fill="#fff1cb" stroke="#be903d"/><rect x="176" y="7" width="49" height="30" rx="6" fill="#def4e9"/><rect x="176" y="77" width="49" height="30" rx="6" fill="white"/></g>
+<path d="M72 52L81 57L72 62M166 17L175 22L166 27M166 87L175 92L166 97" fill="#39887a"/></svg>
+<h1>拖入图片，开始重建</h1><p>支持 PNG、JPEG、WebP 和 BMP，可一次添加多张</p>
+<button id="choose" class="primary">选择本地图片</button></div>
+<div id="panes" hidden></div></div>
+<footer><span id="status" role="status">等待添加图片</span><span id="score"></span></footer>
+</section>
+<aside class="right"><h2>节点属性</h2>
+<div id="hint">选择画布上的节点，可拖动位置或修改文字、颜色与尺寸。</div>
+<div id="inspector" hidden>
+<select id="node" aria-label="选择节点"></select>
+<label>文字<textarea id="text" rows="3"></textarea></label>
+<div class="pair"><label>X<input id="x" type="number" min="0"></label><label>Y<input id="y" type="number" min="0"></label>
+<label>宽度<input id="w" type="number" min="1"></label><label>高度<input id="h" type="number" min="1"></label>
+<label>字号<input id="fontSize" type="number" min="1" max="512"></label><label>填充<input type="color" id="fill"></label></div>
+<label class="check"><input type="checkbox" id="transparent">无填充</label>
+</div>
+<hr><h2>输出设置</h2>
+<div class="checks"><span>✓ VSDX</span><span>✓ PNG</span><span>✓ JSON</span>
+<label><input type="checkbox" value="pptx"> PPTX</label><label><input type="checkbox" value="pdf"> PDF</label><label><input type="checkbox" value="svg"> SVG</label></div>
+<button class="wide" id="correct" disabled>自动纠错一轮</button>
+<div id="downloads"></div>
+</aside></main></body></html>

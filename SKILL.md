@@ -13,6 +13,8 @@ Treat `.vsdx` as the source of truth. Export PNG, SVG, PDF, or PPTX only when th
 
 ## JSON and visual correction
 
+For interactive editing, start `python scripts/studio_server.py` on Windows. Drop images, edit nodes and compare the actual Visio render after export. Keep the launch window open while working. Download the current JSON before refreshing to retain edits.
+
 For a new diagram of rectangles, ellipses, diamonds, text and directed links, prefer the JSON workflow when PowerShell 7.5+ and Visio are available. Read `examples/pid.json` and `scripts/diagram.schema.json`. For light-background block diagrams, run `python scripts/image_to_diagram.py reference.png work/draft` with a new directory to generate an initial UTF-8 JSON. Add `--language zh-CN` for an installed Chinese Windows OCR pack, or `--no-ocr` for geometry only. Review detected labels, solid fills, arrowheads, junctions and traced icons against the source. Create or edit the JSON manually when needed. Use literal Chinese strings in JSON. Match `canvas.width` and `canvas.height` to the reference. Use top-left `[x, y, width, height]` bounds and stable unique IDs. Encode relationships as `edges` using `from` and `to`. Use `fromAnchor` and `toAnchor` (fractions from the top left) with `via` (canvas points) for routed connections. Reserve `paths` for standalone lines and icons. Use `dash` for line patterns and `roundPx` for rounded corners. Set `locked` on nodes that must retain their positions and colors during refinement.
 
 For VSDX only, run `pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 -DiagramPath input.json -VsdxPath output.vsdx`. Omit `-RefW` and `-RefH` in JSON mode. Use the legacy drawing function for unsupported geometry.

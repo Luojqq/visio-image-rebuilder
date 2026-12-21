@@ -8,6 +8,14 @@ Codex skill for rebuilding reference images, screenshots, and existing diagrams 
 
 This skill is especially tuned for Chinese technical-bid flowcharts: repeated supervision, procurement, schedule, QA/QC, change-management, and similar engineering workflow diagrams.
 
+## Local browser workbench
+
+Install dependencies with `python -m pip install -r requirements.txt` on Windows. Double-click `Studio.cmd` or run `python scripts/studio_server.py`. Select an installed OCR language or geometry only, then drop PNG, JPEG, WebP or BMP files (up to 25 MB and 24 megapixels each). Click or drag a node, edit labels, sizes and colors, and compare the draft with the source. The draft approximates routing and fonts.
+
+Export one image or the full queue to VSDX, PNG and JSON, optionally adding PPTX, PDF and SVG. Review the actual render and score, retry failed items, or download completed revisions as a ZIP. One correction round generates a separate revision with a difference image and report. Export again after edits. Rendering needs desktop Visio and PowerShell 7.5+, plus PowerPoint for PPTX.
+
+The server listens on loopback only. Files persist in `outputs/studio/` when removed from the queue. Save edits before refreshing. Close the launch window to stop the service. For the optional browser test, install Playwright and its Chromium browser and run `python tests/studio_browser.py`.
+
 ## Example · PID digital twin control system
 
 [Download the editable Visio file](examples/pid.vsdx) · [Reviewed JSON](examples/pid.json) · [Source image](examples/pid-source.png)

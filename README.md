@@ -6,6 +6,19 @@
 
 原作者项目：[ayuanyuan666-cpu/visio-image-rebuilder](https://github.com/ayuanyuan666-cpu/visio-image-rebuilder)。此仓库保留原项目历史；改进记录见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 本地图纸工作台
+
+在 Windows 项目目录执行 `python -m pip install -r requirements.txt`，然后双击 `Studio.cmd`，或运行 `python scripts/studio_server.py`。启动窗口会显示本机地址并打开浏览器。仅识别和编辑草图可不装 Office。实际渲染、自动纠错和文件导出需要桌面版 Visio 与 PowerShell 7.5+，PPTX 还需要桌面版 PowerPoint。
+
+1. 先选择已安装的 OCR 语言或“仅图形”。拖入一张或多张 PNG、JPEG、WebP、BMP，每张不超过 25 MB 和 2400 万像素，也可载入 PID 示例。
+2. 点击草图节点或用右侧列表选择节点。拖动定位，修改文字、字号、尺寸和填色，可撤销最近 40 次修改。点击“对照”查看原图与草图。草图简化了字体和走线。
+3. “导出当前图”或“批量导出”默认生成 VSDX、PNG 和 JSON，可勾选 PPTX、PDF、SVG。批处理按顺序执行，识别失败的项目可单独重试。导出后可查看 Visio 实际渲染、视觉评分，或下载所有已导出项目的 ZIP。修改节点后需重新导出。
+4. “自动纠错一轮”针对当前图片，生成单独的 VSDX、PNG、JSON、差异图和报告。需要其他格式时再点击导出。
+
+服务只监听 `127.0.0.1`，不调用在线识别。原图、草稿和每次导出保存在 `outputs/studio/` 下的独立目录。移出队列不会删除文件。刷新页面会清空队列和未导出的修改，请先下载当前 JSON 或导出。关闭启动窗口可停止服务。
+
+浏览器回归测试另需 `python -m pip install playwright` 和 `python -m playwright install chromium`，然后运行 `python tests/studio_browser.py`。
+
 ## 案例 · PID 数字孪生控制系统
 
 [下载可编辑 Visio 文件](examples/pid.vsdx) · [查看校对版 JSON](examples/pid.json) · [查看原图](examples/pid-source.png)

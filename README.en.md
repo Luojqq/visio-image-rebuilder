@@ -82,6 +82,7 @@ The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with lite
 
 - `canvas.dpi` sets the page dimensions in inches when both page overrides are omitted. The parser assumes 96 dpi.
 - `roundPx` sets a rectangle's corner radius. Use `dash` for the Visio line pattern (1 solid, 2 dashed), and `beginArrow` and `arrow` for the two ends.
+- Set `"container": true` on a rectangle to allow routing through it, or use `false` to disable container inference. Only unfilled rectangles enclosing a smaller non-text node are inferred as containers. Set the flag explicitly on existing filled frames.
 - Ordinary edges use Visio routing. Solid/bordered nodes (rectangles, ellipses, diamonds) are marked as placeable obstacles while enclosing container frames and text-only nodes stay non-blocking (`ObjType=0`). Set `routing: "automatic"` to let Visio recompute routes as nodes move and avoid shapes. For an explicit fixed route, specify `fromAnchor` and `toAnchor` as fractions of the node bounds from the top left, and `via` as an ordered list of bend points on the canvas. An omitted anchor on an explicit route defaults to the center. Aligned adjacent bends follow the endpoints. Fixed interior bends do not automatically avoid obstacles. Self-loops without a route receive a default loop above or below the node.
 - Use `paths[].points` for standalone polylines such as dividers and icons. These take at least two canvas points and have no glue.
 
@@ -170,7 +171,9 @@ The command refuses to overwrite an existing file. Add `-Overwrite` when replaci
 
 `visio_page_tools.ps1 -VsdxPath example.vsdx -InspectPackage` reports all pages in document order. `-PageIndex 2` limits the report to page 2. Exports use one selected page (default 1), including PDF. Existing export files at the requested destinations are replaced individually. Use a fresh output directory to keep older exports.
 
-PPTX uses editable PowerPoint shapes, text, connectors and freeforms. Attached endpoints follow exported nodes. Two- to five-segment orthogonal routes—including Visio obstacle-avoidance detours and explicit `via` bends—map onto native OOXML `bentConnector2..5` presets and bend adjustments while keeping live glue. Routes with more than five segments, non-orthogonal bends, or unmappable detours fall back to editable freeform polylines to preserve geometry (those fallbacks do not follow moved nodes). Unattached lines remain independent. Review complex diagrams after export.
+PPTX uses editable PowerPoint shapes, text, connectors and freeforms. Attached endpoints follow exported nodes. Two- to five-segment orthogonal routes—including Visio obstacle-avoidance detours and explicit `via` bends—map onto native OOXML `bentConnector2..5` presets and bend adjustments while keeping live glue. Longer, diagonal or unmappable attached detours use straight connectors joined at tiny transparent rectangles. Endpoints follow moved nodes while interior bends stay fixed, so the outer segments may become diagonal. Unattached polylines remain independent freeforms.
+
+Text export preserves mixed fonts, size, emphasis, paragraph alignment, vertical alignment and margins. Line weights use points. Compound dashes use the closest Office preset. JSON arrows 4 and 5 map to triangle and stealth heads.
 
 Run the integration checks with PowerShell 7. Add `-WithPowerPoint` to exercise PPTX export. Omit both switches for parameter tests without Office.
 

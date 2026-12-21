@@ -92,6 +92,9 @@ try {
         nodes = @(
             @{ id = 'container'; type = 'rectangle'; bounds = @(20, 20, 760, 260); fill = 'none'; dash = 2 }
             @{ id = 'a'; type = 'rectangle'; bounds = @(60, 110, 120, 80); text = 'A' }
+            @{ id = 'forced'; type = 'rectangle'; bounds = @(50, 40, 90, 40); container = $true }
+            @{ id = 'solid'; type = 'rectangle'; bounds = @(500, 40, 90, 40) }
+            @{ id = 'icon'; type = 'ellipse'; bounds = @(505, 45, 20, 20) }
             @{ id = 'obstacle'; type = 'rectangle'; bounds = @(340, 90, 120, 120); text = 'Block' }
             @{ id = 'c'; type = 'rectangle'; bounds = @(620, 110, 120, 80); text = 'C' }
         )
@@ -124,6 +127,8 @@ try {
         $doc = $app.Documents.Open($avoidVsdx)
         $shapes = $doc.Pages.Item(1).Shapes
         if ($shapes.ItemU('node_container').CellsU('ObjType').ResultIU -ne 0 -or
+            $shapes.ItemU('node_forced').CellsU('ObjType').ResultIU -ne 0 -or
+            $shapes.ItemU('node_solid').CellsU('ObjType').ResultIU -ne 1 -or
             $shapes.ItemU('node_obstacle').CellsU('ObjType').ResultIU -ne 1 -or
             $shapes.ItemU('edge_1').RowCount(10) -le 3) {
             throw 'Visio obstacle avoidance or container ObjType configuration failed.'

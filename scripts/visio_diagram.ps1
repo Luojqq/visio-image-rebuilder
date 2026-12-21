@@ -13,6 +13,7 @@ function Read-VisioDiagram([string]$Path) {
             throw "Invalid or out-of-canvas bounds for '$($node.id)'."
         }
         if ($node.type -eq 'text' -and [string]::IsNullOrWhiteSpace($node.text)) { throw "Missing text for '$($node.id)'." }
+        if ($null -ne $node.container -and $node.type -ne 'rectangle') { throw 'Only rectangles support container.' }
         if ($node.roundPx -and ($node.type -ne 'rectangle' -or 2 * $node.roundPx -gt [Math]::Min([double]$w, [double]$h))) {
             throw "Invalid corner radius for '$($node.id)'."
         }
@@ -85,11 +86,17 @@ function Draw-VisioDiagram($Diagram) {
     $containerIds = @{}
     foreach ($outer in $Diagram.nodes) {
         if ($outer.type -ne 'rectangle') { continue }
+        if ($null -ne $outer.container) {
+            if ($outer.container) { $containerIds[$outer.id] = $true }
+            continue
+        }
+        # Infer only transparent frames. Filled nodes can contain decorative icons.
+        if ($outer.fill -ne 'none') { continue }
         $ox, $oy, $ow, $oh = $outer.bounds
         foreach ($inner in $Diagram.nodes) {
             if ($inner.id -ceq $outer.id -or $inner.type -eq 'text') { continue }
             $ix, $iy, $iw, $ih = $inner.bounds
-            if ($ix -ge $ox -and $iy -ge $oy -and ($ix + $iw) -le ($ox + $ow) -and ($iy + $ih) -le ($oy + $oh)) {
+            if (($iw -lt $ow -or $ih -lt $oh) -and $ix -ge $ox -and $iy -ge $oy -and ($ix + $iw) -le ($ox + $ow) -and ($iy + $ih) -le ($oy + $oh)) {
                 $containerIds[$outer.id] = $true
                 break
             }

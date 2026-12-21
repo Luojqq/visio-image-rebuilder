@@ -36,6 +36,7 @@
         "fontSize": {"$ref": "#/$defs/points"}, "textColor": {"$ref": "#/$defs/color"},
         "lineSpacingPt": {"$ref": "#/$defs/points"},
         "marginPt": {"type": "number", "minimum": 0, "maximum": 512},
+        "container": {"type": "boolean"},
         "roundPx": {"type": "number", "minimum": 0, "maximum": 50000},
         "dash": {"$ref": "#/$defs/dash"},
         "fill": {"$ref": "#/$defs/paint"}, "stroke": {"$ref": "#/$defs/paint"},

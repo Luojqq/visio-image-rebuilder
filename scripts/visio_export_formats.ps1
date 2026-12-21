@@ -502,7 +502,106 @@ function Update-PptxConnectorPresets([string]$PptxPath, [hashtable]$Overrides) {
     }
 }
 
-function Add-PptFreeformPolyline($Slide, $Points, $SourceShape, [int]$ArrowheadTriangle) {
+function Set-PptLine($Target, $Source, [bool]$Arrows = $false, [bool]$First = $true, [bool]$Last = $true) {
+    $line = $Target.Line
+    $pattern = [int]$Source.CellsU('LinePattern').ResultIU
+    if (!$pattern) { $line.Visible = 0; return }
+    $line.Visible = -1
+    $line.ForeColor.RGB = ConvertTo-PowerPointColor $Source 'LineColor' 0
+    $line.Weight = [Math]::Max(0.01, [double]$Source.CellsU('LineWeight').ResultIU * 72.0)
+    # Nearest MsoLineDashStyle for Visio patterns. Compound patterns are approximate.
+    $dash = @(0,1,4,3,5,6,5,8,9,4,3,5,6,5,8,9,7,3,8,9,8,8,9,2)
+    if ($pattern -lt $dash.Count) { $line.DashStyle = $dash[$pattern] }
+    if (!$Arrows) { return }
+    foreach ($side in 'Begin','End') {
+        $enabled = if ($side -eq 'Begin') { $First } else { $Last }
+        $id = if ($enabled) { [int]$Source.CellsU($side + 'Arrow').ResultIU } else { 0 }
+        $style = switch ($id) { 0 { 1 } 1 { 3 } 5 { 4 } default { 2 } }
+        $line.($side + 'ArrowheadStyle') = $style
+        if ($id) {
+            $size = [int]$Source.CellsU($side + 'ArrowSize').ResultIU
+            $scale = if ($size -lt 2) { 1 } elseif ($size -gt 3) { 3 } else { 2 }
+            $line.($side + 'ArrowheadLength') = $scale
+            $line.($side + 'ArrowheadWidth') = $scale
+        }
+    }
+}
+
+function Set-PptText($Target, $Source) {
+    $frame = $Target.TextFrame
+    $frame.AutoSize = 0
+    $frame.WordWrap = -1
+    foreach ($side in 'Left','Right','Top','Bottom') {
+        $frame.('Margin' + $side) = [double]$Source.CellsU($side + 'Margin').ResultIU * 72
+    }
+    $frame.VerticalAnchor = @(1,3,4)[[int]$Source.CellsU('VerticalAlign').ResultIU]
+    $range = $frame.TextRange
+    $range.Text = $Source.Text
+    # RunEnd uses zero-based Visio offsets. PowerPoint Characters starts at 1.
+    $chars = $Source.Characters
+    foreach ($kind in 1,2) {
+        $offset = 0
+        while ($offset -lt $range.Length) {
+            $chars.Begin = $offset
+            $chars.End = $offset + 1
+            $end = [Math]::Min([int]$range.Length, [int]$chars.RunEnd($kind))
+            if ($end -le $offset) { break }
+            $run = $range.Characters(($offset + 1), ($end - $offset))
+            if ($kind -eq 1) {
+                Set-PptRunFont $run.Font $Source ($chars.CharPropsRow(0) + 1)
+            } else {
+                $row = $chars.ParaPropsRow(0) + 1
+                $align = [int]$Source.CellsU("Para.HorzAlign[$row]").ResultIU
+                $run.ParagraphFormat.Alignment = [Math]::Min(4, $align + 1)
+            }
+            $offset = $end
+        }
+    }
+}
+
+function Set-PptRunFont($Font, $Source, $Row) {
+    $style = [int]$Source.CellsU("Char.Style[$Row]").ResultIU
+    $font.Bold = -[int][bool]($style -band 1)
+    $font.Italic = -[int][bool]($style -band 2)
+    $font.Underline = -[int][bool]($style -band 4)
+    $size = [double]$Source.CellsU("Char.Size[$Row]").ResultIU * 72
+    if ($size -gt 0 -and $size -lt 512) { $font.Size = $size }
+    $font.Color.RGB = ConvertTo-PowerPointColor $Source "Char.Color[$Row]" 0
+    $cell = $Source.CellsU("Char.Font[$Row]")
+    if ($cell.FormulaU -match '"([^"]+)"') { $name = $Matches[1] }
+    else { $name = $Source.Document.Fonts.ItemFromID([int]$cell.ResultIU).Name }
+    if ($name) { $font.Name = $name; $font.NameFarEast = $name }
+}
+
+# A native elbow cannot encode arbitrary bends. Keep the intermediate sites
+# fixed while the two outer segments follow their respective diagram nodes.
+function Add-PptSegmentRoute($Slide, $Points, $Source, $Ends, $BeginSite, $EndSite) {
+    $previous = $Ends.Begin
+    $site = $BeginSite
+    for ($i = 1; $i -lt $Points.Count; $i++) {
+        $a = $Points[$i - 1]
+        $b = $Points[$i]
+        $last = $i -eq $Points.Count - 1
+        $next = $Ends.End
+        $nextSite = $EndSite
+        if (!$last) {
+            $next = $Slide.Shapes.AddShape(1, ($b[0] - 0.01), ($b[1] - 0.01), 0.02, 0.02)
+            $next.Name = "Bend_$($Source.ID)_$i"
+            $next.Fill.Visible = 0
+            $next.Line.Visible = 0
+            $nextSite = 1
+        }
+        $part = $Slide.Shapes.AddConnector(1, $a[0], $a[1], $b[0], $b[1])
+        $part.Name = "Route_$($Source.ID)_$i"
+        if ($previous) { $part.ConnectorFormat.BeginConnect($previous, $site) }
+        if ($next) { $part.ConnectorFormat.EndConnect($next, $nextSite) }
+        Set-PptLine $part $Source $true ($i -eq 1) $last
+        $previous = $next
+        $site = 1
+    }
+}
+
+function Add-PptFreeformPolyline($Slide, $Points, $SourceShape) {
     if ($Points.Count -lt 2) { return $null }
     $builder = $Slide.Shapes.BuildFreeform(0, $Points[0][0], $Points[0][1])
     for ($i = 1; $i -lt $Points.Count; $i++) {
@@ -510,11 +609,7 @@ function Add-PptFreeformPolyline($Slide, $Points, $SourceShape, [int]$ArrowheadT
     }
     $pathShape = $builder.ConvertToShape()
     $pathShape.Fill.Visible = 0
-    $pathShape.Line.ForeColor.RGB = ConvertTo-PowerPointColor $SourceShape 'LineColor' 0
-    $pathShape.Line.Weight = [Math]::Max(0.25, [double]$SourceShape.CellsU('LineWeight').ResultIU * 72.0)
-    if ([double]$SourceShape.CellsU('LinePattern').ResultIU -eq 2) { $pathShape.Line.DashStyle = 4 }
-    if ([double]$SourceShape.CellsU('BeginArrow').ResultIU -gt 0) { $pathShape.Line.BeginArrowheadStyle = $ArrowheadTriangle }
-    if ([double]$SourceShape.CellsU('EndArrow').ResultIU -gt 0) { $pathShape.Line.EndArrowheadStyle = $ArrowheadTriangle }
+    Set-PptLine $pathShape $SourceShape $true
     return $pathShape
 }
 
@@ -550,8 +645,6 @@ function Export-VisioPptx {
 
         # PowerPoint rectangle, round rectangle, diamond, ellipse, text box.
         $msoRectangle, $msoRoundRect, $msoDiamond, $msoOval, $msoTextBox = 1, 5, 4, 9, 17
-        $msoArrowheadNone, $msoArrowheadTriangle = 1, 2
-
         # 12 = ppLayoutBlank, 24 = ppSaveAsOpenXMLPresentation.
         $slide = $presentation.Slides.Add(1, 12)
         $nodes = @{}
@@ -580,27 +673,8 @@ function Export-VisioPptx {
                 $target.Fill.Solid()
                 $target.Fill.ForeColor.RGB = ConvertTo-PowerPointColor $source 'FillForegnd' 16777215
             }
-            $linePattern = [double]$source.CellsU('LinePattern').ResultIU
-            if ($linePattern -eq 0) { $target.Line.Visible = 0 }
-            else {
-                $target.Line.ForeColor.RGB = ConvertTo-PowerPointColor $source 'LineColor' 0
-                $target.Line.Weight = [Math]::Max(0.25, [double]$source.CellsU('LineWeight').ResultIU * 72.0)
-                if ($linePattern -eq 2) { $target.Line.DashStyle = 4 }
-            }
-
-            if (![string]::IsNullOrEmpty($source.Text)) {
-                $target.TextFrame.TextRange.Text = $source.Text
-                try {
-                    $fontSize = [double]$source.CellsU('Char.Size').ResultIU * 72.0
-                    if ($fontSize -gt 0 -and $fontSize -lt 512) { $target.TextFrame.TextRange.Font.Size = $fontSize }
-                    $fontColor = ConvertTo-PowerPointColor $source 'Char.Color' 0
-                    $target.TextFrame.TextRange.Font.Color.RGB = $fontColor
-                    $fontName = $source.CellsU('Char.Font').FormulaU
-                    if ($fontName -match '"([^"]+)"') { $target.TextFrame.TextRange.Font.Name = $Matches[1] }
-                } catch { }
-                $target.TextFrame.VerticalAnchor = 3
-                $target.TextFrame.WordWrap = -1
-            }
+            Set-PptLine $target $source
+            if (![string]::IsNullOrEmpty($source.Text)) { Set-PptText $target $source }
         }
 
         foreach ($source in $Page.Shapes) {
@@ -615,6 +689,7 @@ function Export-VisioPptx {
             $prevEndX = if ($routePoints.Count -ge 2) { $routePoints[$routePoints.Count - 2][0] } else { $x1 }
             $prevEndY = if ($routePoints.Count -ge 2) { $routePoints[$routePoints.Count - 2][1] } else { $y1 }
 
+            $beginSite = $endSite = 0
             $ends = @{}
             $automatic = $true
             foreach ($link in $source.Connects) {
@@ -634,20 +709,13 @@ function Export-VisioPptx {
             $orthRoute = Get-PptOrthogonalRoute $routePoints
             if (!$ends.Count) {
                 if ($routePoints.Count -gt 2) {
-                    Add-PptFreeformPolyline $slide $routePoints $source $msoArrowheadTriangle | Out-Null
+                    Add-PptFreeformPolyline $slide $routePoints $source | Out-Null
                     continue
                 }
                 $connector = $slide.Shapes.AddLine($x1, $y1, $x2, $y2)
             } else {
-                # Complex multi-bend routes (>5 orthogonal segments or non-orthogonal bends)
-                # exceed OOXML bentConnector5 capacity; preserve exact geometry as a freeform
-                # only when no attached bend-preserving preset can represent them.
-                $useFreeform = $false
                 if ($routePoints.Count -gt 2 -and ($null -eq $orthRoute -or $orthRoute.Orientations.Count -gt 5)) {
-                    $useFreeform = $true
-                }
-                if ($useFreeform) {
-                    Add-PptFreeformPolyline $slide $routePoints $source $msoArrowheadTriangle | Out-Null
+                    Add-PptSegmentRoute $slide $routePoints $source $ends $beginSite $endSite
                     continue
                 }
 
@@ -706,21 +774,13 @@ function Export-VisioPptx {
                         }
                     } elseif ($orthRoute.Orientations.Count -ge 4 -or
                         ($orthRoute.Orientations.Count -eq 3 -and $beginDir -and $beginDir -eq $endDir)) {
-                        # A complex 4-5 segment detour or a same-side 3-segment U-bend that
-                        # could not map onto PowerPoint's connector frame (e.g. aligned endpoints
-                        # with zero span along the bend axis, or half-attached): fall back to an
-                        # editable freeform so the detour geometry is not flattened.
                         $connector.Delete()
-                        Add-PptFreeformPolyline $slide $routePoints $source $msoArrowheadTriangle | Out-Null
+                        Add-PptSegmentRoute $slide $routePoints $source $ends $beginSite $endSite
                         continue
                     }
                 }
             }
-            $connector.Line.ForeColor.RGB = ConvertTo-PowerPointColor $source 'LineColor' 0
-            $connector.Line.Weight = [Math]::Max(0.25, [double]$source.CellsU('LineWeight').ResultIU * 72.0)
-            if ([double]$source.CellsU('LinePattern').ResultIU -eq 2) { $connector.Line.DashStyle = 4 }
-            if ([double]$source.CellsU('BeginArrow').ResultIU -gt 0) { $connector.Line.BeginArrowheadStyle = $msoArrowheadTriangle }
-            if ([double]$source.CellsU('EndArrow').ResultIU -gt 0) { $connector.Line.EndArrowheadStyle = $msoArrowheadTriangle }
+            Set-PptLine $connector $source $true
         }
 
         # Preserve polyline geometry as editable PowerPoint freeforms.
@@ -747,7 +807,7 @@ function Export-VisioPptx {
                 $points.Add([double[]]@((($originX + $x) * 72.0), ($pageHeightPt - ($originY + $y) * 72.0)))
             }
             if ($points.Count -lt 2) { continue }
-            Add-PptFreeformPolyline $slide $points $source $msoArrowheadTriangle | Out-Null
+            Add-PptFreeformPolyline $slide $points $source | Out-Null
         }
 
         $presentation.SaveAs($OutPath, 24)

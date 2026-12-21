@@ -150,6 +150,18 @@ try {
             $page = $d.Pages.Item(1)
             $node = $page.DrawRectangle(1,2,3,3)
             $node.Text = 'Editable'
+            $node.CellsU('Char.Font').FormulaU = 'FONT("Arial")'
+            $node.CellsU('Char.Style').FormulaU = '7'
+            $chars = $node.Characters
+            $chars.Begin = 4
+            $chars.End = 8
+            $chars.CharProps(2) = 0
+            $node.CellsU('Char.Font[2]').FormulaU = 'FONT("Calibri")'
+            $node.CellsU('Para.HorzAlign').FormulaU = '2'
+            $node.CellsU('VerticalAlign').FormulaU = '0'
+            $node.CellsU('LeftMargin').FormulaU = '3 pt'
+            $node.CellsU('LinePattern').FormulaU = '4'
+            $node.CellsU('LineWeight').FormulaU = '1.5 pt'
             $pathShape = $page.DrawPolyline([double[]]@(1,1,2,1.5,3,1,4,1.5),0)
             $pathShape.NameU = 'path_1'
             $pathShape.CellsU('FillPattern').FormulaU = '0'
@@ -159,6 +171,13 @@ try {
         $deck = $app.Presentations.Open("$dir/test.pptx",0,0,0)
         try {
             $node = $deck.Slides.Item(1).Shapes.Item(1)
+            $frame = $node.TextFrame
+            $font = $frame.TextRange.Characters(1,4).Font
+            $other = $frame.TextRange.Characters(5,4).Font
+            Assert-Result ($other.Name -eq 'Calibri' -and $other.Bold -eq 0) 'Lost mixed character formatting'
+            Assert-Result ($font.Name -eq 'Arial' -and $font.Bold -eq -1 -and $font.Italic -eq -1 -and $font.Underline -eq -1) 'Lost font or emphasis'
+            Assert-Result ($frame.TextRange.ParagraphFormat.Alignment -eq 3 -and $frame.VerticalAnchor -eq 1 -and [math]::Abs($frame.MarginLeft - 3) -lt 0.01) 'Lost text alignment or margins'
+            Assert-Result ($node.Line.DashStyle -eq 5 -and [math]::Abs($node.Line.Weight - 1.5) -lt 0.01) 'Lost dash or weight'
             $node.TextFrame.TextRange.Text = 'Changed'
             $node.Left = 110
             $deck.SaveAs("$dir/edited.pptx",24)
@@ -175,7 +194,7 @@ try {
 
         if ($PSVersionTable.PSVersion.Major -ge 7) {
             # Verify manual bends, 5-segment detours, obstacle avoidance, aligned U-bend
-            # fallback and >5-segment freeform fallback in PPTX export.
+            # and >5-segment chained connectors in PPTX export.
             $complexJson = Join-Path $dir 'complex.json'
             @{
                 version = 1
@@ -198,7 +217,7 @@ try {
                     @{ from = 'd1'; to = 'd2'; fromAnchor = @(1, 0.5); toAnchor = @(0, 0.5); via = @(@(190, 270), @(190, 210), @(310, 210), @(310, 350)) }
                     @{ from = 'a1'; to = 'a2'; routing = 'automatic' }
                     @{ from = 'u1'; to = 'u2'; fromAnchor = @(0.5, 1); toAnchor = @(0.5, 1); via = @(@(590, 160), @(750, 160)) }
-                    @{ from = 'm1'; to = 'm2'; fromAnchor = @(1, 0.5); toAnchor = @(0, 0.5); via = @(@(670, 270), @(670, 320), @(590, 320), @(590, 370), @(670, 370), @(670, 450)) }
+                    @{ from = 'm1'; to = 'm2'; beginArrow = 4; arrow = 5; dash = 3; fromAnchor = @(1, 0.5); toAnchor = @(0, 0.5); via = @(@(670, 270), @(670, 320), @(590, 320), @(590, 370), @(670, 370), @(670, 450)) }
                 )
             } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $complexJson -Encoding utf8
             $complexVsdx = Join-Path $dir 'complex.vsdx'
@@ -213,7 +232,7 @@ try {
                 $cNs.AddNamespace('p', 'http://schemas.openxmlformats.org/presentationml/2006/main')
                 $cNs.AddNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main')
                 $cxns = $cXml.SelectNodes('//p:cxnSp', $cNs)
-                Assert-Result ($cxns.Count -eq 4) "Expected 4 glued elbow connectors (Z3, D5, auto-avoid, U3), found $($cxns.Count)"
+                Assert-Result ($cxns.Count -eq 11) "Expected 4 elbows and 7 glued segments, found $($cxns.Count)"
                 $b5 = $cXml.SelectNodes('//p:cxnSp[.//a:prstGeom[@prst="bentConnector5"]]', $cNs)
                 Assert-Result ($b5.Count -ge 1) 'Expected upgraded bentConnector5 for 5-segment manual detour'
                 Assert-Result ($b5.Item(0).SelectNodes('.//a:avLst/a:gd', $cNs).Count -eq 3) 'Expected 3 bend adjustments on bentConnector5'
@@ -226,23 +245,36 @@ try {
                 foreach ($cxn in $cxns) {
                     Assert-Result ($cxn.SelectNodes('.//a:stCxn', $cNs).Count -eq 1 -and $cxn.SelectNodes('.//a:endCxn', $cNs).Count -eq 1) 'Missing glue on complex connector'
                 }
-                $freeforms = $cXml.SelectNodes('//p:sp[.//a:custGeom]', $cNs)
-                Assert-Result ($freeforms.Count -eq 1) "Expected 1 editable freeform fallback (7-seg maze), found $($freeforms.Count)"
             } finally { $zip.Dispose() }
 
             $deck = $app.Presentations.Open($complexPptx, 0, 0, 0)
             try {
                 $b5Shape = $null
                 $b4Shape = $null
-                $freeformCounts = @()
+                $parts = @{}
                 foreach ($sh in $deck.Slides.Item(1).Shapes) {
                     if ($sh.Connector -eq -1 -and $sh.Adjustments.Count -eq 3) { $b5Shape = $sh }
                     if ($sh.Connector -eq -1 -and $sh.Adjustments.Count -eq 2) { $b4Shape = $sh }
-                    if ($sh.Type -eq 5) { $freeformCounts += $sh.Nodes.Count }
+                    if ($sh.Name -match '^Route_\d+_(\d+)$') { $parts[[int]$Matches[1]] = $sh }
                 }
                 Assert-Result ($null -ne $b5Shape) 'PowerPoint did not preserve bentConnector5 with 3 adjustments'
                 Assert-Result ($null -ne $b4Shape) 'PowerPoint did not preserve bentConnector4 with 2 adjustments'
-                Assert-Result ($freeformCounts -contains 8) "Unexpected freeform node counts: $($freeformCounts -join ',')"
+                Assert-Result ($parts.Count -eq 7) 'Expected seven editable segments'
+                for ($i = 1; $i -le 7; $i++) {
+                    $part = $parts[$i]
+                    if ($i -gt 1) {
+                        Assert-Result ($parts[$i-1].ConnectorFormat.EndConnectedShape.Id -eq $part.ConnectorFormat.BeginConnectedShape.Id) 'Disconnected bend'
+                    }
+                    Assert-Result ($part.Line.DashStyle -eq 3) 'Lost dotted pattern'
+                    Assert-Result ($part.Line.BeginArrowheadStyle -eq $(if ($i -eq 1) { 2 } else { 1 })) 'Unexpected start arrow'
+                    Assert-Result ($part.Line.EndArrowheadStyle -eq $(if ($i -eq 7) { 4 } else { 1 })) 'Unexpected end arrow'
+                }
+                $tail = $parts[7]
+                $tailName = $tail.Name
+                $oldWidth = $tail.Width
+                $m2 = $tail.ConnectorFormat.EndConnectedShape
+                $m2Id = $m2.Id
+                $m2.Left += 20
                 $d1Id = $b5Shape.ConnectorFormat.BeginConnectedShape.Id
                 $d2Id = $b5Shape.ConnectorFormat.EndConnectedShape.Id
                 $b5Shape.ConnectorFormat.EndConnectedShape.Top += 40
@@ -250,6 +282,8 @@ try {
             } finally { $deck.Saved = -1; $deck.Close() }
             $deck = $app.Presentations.Open("$dir/complex-moved.pptx", -1, 0, 0)
             try {
+                $tail = $deck.Slides.Item(1).Shapes.Item($tailName)
+                Assert-Result ($tail.ConnectorFormat.EndConnectedShape.Id -eq $m2Id -and [math]::Abs($tail.Width - $oldWidth) -gt 10) 'Maze endpoint did not follow move'
                 $b5Reopen = $null
                 foreach ($sh in $deck.Slides.Item(1).Shapes) {
                     if ($sh.Connector -eq -1 -and $sh.ConnectorFormat.BeginConnectedShape.Id -eq $d1Id -and $sh.ConnectorFormat.EndConnectedShape.Id -eq $d2Id) {
@@ -257,7 +291,7 @@ try {
                     }
                 }
                 Assert-Result ($null -ne $b5Reopen) '5-segment connector lost glue after move and reopen'
-                Write-Output 'PASS: PowerPoint preserves manual bends, bentConnector5 detours, obstacle avoidance and freeform fallbacks'
+                Write-Output 'PASS: PowerPoint preserves manual bends, bentConnector5 detours, obstacle avoidance and chained segments'
             } finally { $deck.Close() }
         }
 

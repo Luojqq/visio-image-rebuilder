@@ -17,6 +17,8 @@ For a new diagram of rectangles, ellipses, diamonds, text and directed links, pr
 
 For VSDX only, run `pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 -DiagramPath input.json -VsdxPath output.vsdx`. Omit `-RefW` and `-RefH` in JSON mode. Use the legacy drawing function for unsupported geometry.
 
+Compare existing renders locally with `python scripts/visual_score.py reference.png preview.png`. Check the highest-error nodes in `final_quality.regions` after correction. Confirm labels and wiring manually even with a high visual score.
+
 For visual matching against a full reference image, run `python scripts/visual_correct.py input.json reference.png work/refined` from the skill root with a fresh working output directory. Use absolute paths for task files outside the skill. Python needs the packages in `requirements.txt`. Use `--keep-colors` for a prescribed palette. The tool renders real Visio previews and tests translations, rectangle sizes and solid fills per node. It keeps rectangular containers fixed and retries without regressing nodes. Check `accepted_ids`, `rejected_ids` and `trials` for each round. It cannot infer missing nodes, correct OCR or rewire connectors.
 
 Inspect `report.json` for rejected changes and review IDs. Check `diagram.png` and `difference.png` against the reference, and verify text and links in `diagram.json`. Preserve the best `diagram.vsdx` as the editable result. Keep intermediate files in the job workspace and deliver only requested formats. Do not overwrite an existing drawing by copying a correction result onto it. For existing multipage documents, apply the approved JSON via the scaffold with the appropriate `-PageIndex` and overwrite authorization.

@@ -54,6 +54,18 @@ python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --re
 
 使用全新的输出目录。程序在本机生成 `diagram.json`，加上 `--render` 会同时生成 `diagram.vsdx` 和 `diagram.png`。默认识别英文（`en-US`）。简体中文图片可加 `--language zh-CN`。使用 `--no-ocr` 仅提取几何结构，省略 `--render` 可在没有 Visio 的环境生成 JSON。
 
+解析器会尝试增强浅色线条、反转深色底图，并在小图未找到节点时放大重试。深色图会转换为浅底样式。交叉处有明显实心圆点时会生成共享节点。文字归属会检查重叠面积和图形轮廓，可保留 OCR 返回的希腊字母、上下标字符和常见运算符。复杂公式、交叉点和文字拼写仍需人工检查。
+
+### 比较原图与重建图
+
+```powershell
+python scripts/visual_score.py examples/pid-source.png docs/images/pid-auto.png
+```
+
+该命令无需 Visio。加 `--render` 解析时，`review.json` 也会包含 `visual_quality`。比较图使用预览图宽高比和原图长边，最长 2048 像素。评分为 `100 × (0.7 × 边缘 F1 + 0.3 × (1 − RGB MAE / 255))`，边缘匹配容许一个比较像素的偏差。分数用于同一原图的版本比较，不能证明文字和连线语义正确。
+
+纠错报告 `report.json` 包含 `initial_quality`、`final_quality` 和 `score_change`。按 `final_quality.regions` 的顺序检查局部误差最大的节点。若修改降低综合分，即使平均颜色误差减小也会被拒绝。
+
 每次解析还会生成 `review.json` 校对清单，列出待核对的文字、连线与箭头，以及尚未判定语义的描摹路径。该清单能帮助人工复核，但不代表 OCR 置信度或语义识别结果。
 
 解析器适合浅底、深色边框的框图。它按字形大小调整检测分辨率，过滤成行的文字笔画，再将坐标还原到原图。支持矩形、圆角矩形、椭圆、菱形和纯色填充。除横竖折线外，还能识别两端靠近节点的直斜线和规则的横竖虚线。部分开放线端附近的小图标可描成独立路径，但不能识别图标含义。请核对文字、箭头方向、分支和图标，尤其是线条相交或原图模糊的区域。加 `--vision-review` 可调用多模态模型辅助审查，源图会上传到配置的服务，结果写入 `review.json`，不会自动覆盖图表 JSON。

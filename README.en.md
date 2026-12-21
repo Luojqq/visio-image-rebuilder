@@ -61,6 +61,16 @@ python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --re
 
 The parser writes `diagram.json`. With `--render`, desktop Visio and PowerShell 7.5+ also produce `diagram.vsdx` and `diagram.png`. Local Windows OCR defaults to `en-US`. Select an installed language with `--language zh-CN` or use `--no-ocr` for geometry only. Omit `--render` to generate JSON without Visio.
 
+The parser enhances faint lines, converts dark pages to light backgrounds and retries tiny images at double scale when no blocks survive. A solid dot can join crossing wires. Label assignment checks overlap and node shape. Review junctions, spelling and equations manually. The parser keeps common operators and Unicode scientific notation returned by OCR.
+
+### Compare a reference and a reconstruction
+
+```powershell
+python scripts/visual_score.py examples/pid-source.png docs/images/pid-auto.png
+```
+
+This command runs without Visio. Parsing with `--render` also records `visual_quality` in `review.json`. Compare revisions of the same source using `100 * (0.7 * edge F1 + 0.3 * (1 - RGB MAE / 255))`. Edge matches allow one comparison pixel of displacement. The score cannot validate text or connectivity. Correction reports include `initial_quality`, `final_quality` and `score_change`. Inspect `final_quality.regions` for nodes with the highest local error. Changes that lower the score are rejected even if MAE improves.
+
 Each run also writes `review.json`, a checklist of labels, connections, arrow directions, and traced contours whose semantics still need human verification. It does not provide OCR confidence or semantic recognition.
 
 To request an optional multimodal review, set `OPENAI_API_KEY` and add `--vision-review` to the parser command. The default model is `gpt-4o-mini`. Choose another with `--vision-model`, or set `OPENAI_BASE_URL` for a compatible API. This uploads the source image. Suggestions go to `review.json` and never overwrite the diagram model automatically.
@@ -94,7 +104,7 @@ python scripts/visual_correct.py outputs/pid-auto/diagram.json examples/pid-sour
 
 For a real diagram, replace the first two arguments with your initial JSON and a matching PNG or JPEG. Use a fresh directory for the third argument. The script leaves both inputs unchanged. The result contains `diagram.json`, `diagram.vsdx`, `before.png`, `diagram.png`, a 4x amplified grayscale residual `difference.png` and `report.json`. The report lists proposed edits, acceptance, review IDs, stopping reason and mean absolute RGB error on the 0 to 255 scale. Lower values indicate closer pixel agreement. Check text and connectivity separately.
 
-The script compares images on the JSON canvas with the long side capped at 2048 pixels. By default, `--aspect-mode fit` scales the image proportionally and pads the remaining area white. Use `--aspect-mode strict` to enforce the former 1.5% ratio limit, or `--aspect-mode stretch` to resize without preserving proportions. The default search radius is 32 comparison pixels (`--radius 1..128`). It uses local edges for translation, long straight sides for rectangle resizing and uniform interior pixels for solid fills. Use `--keep-colors` to preserve the chosen palette. Rectangular containers stay fixed while children may move within them without colliding. The default limit is three rounds (`--rounds 1..10`). The tool leaves text content and edge definitions unchanged.
+The script compares images at the preview aspect ratio using the reference long side capped at 2048 pixels. By default, `--aspect-mode fit` scales the image proportionally and pads the remaining area white. Use `--aspect-mode strict` to enforce the former 1.5% ratio limit, or `--aspect-mode stretch` to resize without preserving proportions. The default search radius is 32 comparison pixels (`--radius 1..128`). It uses local edges for translation, long straight sides for rectangle resizing and uniform interior pixels for solid fills. Use `--keep-colors` to preserve the chosen palette. Rectangular containers stay fixed while children may move within them without colliding. The default limit is three rounds (`--rounds 1..10`). The tool leaves text content and edge definitions unchanged.
 
 The script checks each node locally, renders overlapping comparison regions separately and retries without edits that fail to improve their region. A fresh Visio render must also reduce overall error. Each round reports `accepted_ids`, `rejected_ids` and `trials` with global error and local changes.
 

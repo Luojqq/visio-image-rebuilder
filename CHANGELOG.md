@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Detect dotted junctions, normalize faint and dark diagrams, retry tiny schematics and match OCR labels to shape interiors.
+- Add local visual scoring, ranked node errors and a score regression check during visual correction.
+
 - Preserve mixed text formatting, alignment, margins, dash styles and distinct triangle and stealth arrowheads in PPTX.
 - Add a rectangle container override for routing. Only infer containers from unfilled enclosing frames.
 

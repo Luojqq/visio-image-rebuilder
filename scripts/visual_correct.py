@@ -9,7 +9,17 @@ from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
+
+
+def comparison_size(reference, preview):
+    """Use the reference resolution and preview aspect, independent of export DPI."""
+    with Image.open(reference) as source:
+        longest = min(2048, max(source.size))
+    with Image.open(preview) as source:
+        width, height = ImageOps.exif_transpose(source).size
+    scale = longest/max(width, height)
+    return round(width*scale), round(height*scale)
 
 
 def load_image(path, size, aspect_mode='fit'):
@@ -21,7 +31,7 @@ def load_image(path, size, aspect_mode='fit'):
         if aspect_mode == 'stretch':
             image = image.resize(size, Image.Resampling.LANCZOS)
         elif aspect_mode == 'fit':
-            image.thumbnail(size, Image.Resampling.LANCZOS)
+            image = ImageOps.contain(image, size, Image.Resampling.LANCZOS)
             fitted = Image.new('RGBA', size, 'white')
             fitted.alpha_composite(image, ((size[0] - image.width) // 2,
                                            (size[1] - image.height) // 2))
@@ -42,6 +52,43 @@ def region(image, bounds, pad=0):
 def gradients(rgb):
     gray = rgb.mean(axis=2)
     return np.hypot(*np.gradient(gray))
+
+
+def edge_metrics(reference, preview):
+    """Symmetric edge coverage with one comparison pixel of tolerance."""
+    def edges(rgb):
+        mask = gradients(rgb) >= 24
+        nearby = Image.fromarray(mask.astype(np.uint8)).filter(ImageFilter.MaxFilter(3))
+        return mask, np.asarray(nearby, dtype=bool)
+
+    expected, near_expected = edges(reference)
+    actual, near_actual = edges(preview)
+    precision = float(near_expected[actual].mean()) if actual.any() else float(not expected.any())
+    recall = float(near_actual[expected].mean()) if expected.any() else float(not actual.any())
+    f1 = 2*precision*recall/(precision+recall) if precision+recall else 0.
+    return dict(edge_precision=precision, edge_recall=recall, edge_f1=f1)
+
+
+def quality(reference, preview, diagram=None):
+    """Report pixel and structural agreement, plus the worst local mismatches."""
+    reference, preview = (np.asarray(image, dtype=np.float32) for image in (reference, preview))
+    error = np.abs(reference-preview).mean(axis=2)
+    metrics = edge_metrics(reference, preview)
+    mae = float(error.mean())
+    score = 100*(.3*(1-mae/255) + .7*metrics['edge_f1'])
+    result = dict(score=round(score, 3), mae=mae, **metrics)
+    if diagram:
+        h, w = error.shape
+        scale = np.array([w/diagram['canvas']['width'], h/diagram['canvas']['height']]*2)
+        regions = []
+        for node in diagram['nodes']:
+            if node.get('stroke') == node.get('fill') == 'none' and not node.get('text'):
+                continue
+            patch = region(error, np.array(node['bounds'])*scale, 2)
+            if patch.size:
+                regions.append(dict(id=node['id'], mae=float(patch.mean())))
+        result['regions'] = sorted(regions, key=lambda r: -r['mae'])
+    return result
 
 
 def translation(reference, preview, bounds, radius):
@@ -217,6 +264,7 @@ def verify_changes(diagram, changes, reference, preview, error, temp, record):
     accepted = []
     best = None
     trials = []
+    current_score = quality(reference, preview)['score']
     while pending:
         ids = pending.pop()
         updates = {c['id']: c['after'] for c in changes if c['id'] in ids}
@@ -232,7 +280,12 @@ def verify_changes(diagram, changes, reference, preview, error, temp, record):
         worse = [key for key, diff in local_delta.items() if diff > 0]
         trials.append(dict(ids=ids, mae=float(delta.mean()), regressions=worse, local_delta=local_delta))
         survivors = [key for key in ids if local_delta[key] < 0]
-        if not worse and len(survivors) == len(ids) and delta.mean() < error.mean():
+        improves = not worse and len(survivors) == len(ids) and delta.mean() < error.mean()
+        if improves:
+            score = quality(reference, image)['score']
+            trials[-1].update(score=score, score_regressed=score < current_score)
+        if improves and score >= current_score:
+            current_score = score
             accepted.extend(ids)
             best, diagram, preview, error = folder, candidate, image, delta
         elif survivors and len(survivors) < len(ids):
@@ -254,15 +307,15 @@ def correct(model, source, output, rounds=3, radius=32, recolor=True, aspect_mod
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         best = Path(temp) / 'initial'
         render(diagram, best)
-        canvas = diagram['canvas']
-        ratio = min(1, 2048 / max(canvas['width'], canvas['height']))
-        size = tuple(round(canvas[key] * ratio) for key in ('width', 'height'))
+        size = comparison_size(source, best / 'diagram.png')
         if min(size) < 16:
             raise ValueError('Canvas too narrow for visual correction.')
         reference = load_image(source, size, aspect_mode)
         preview = load_image(best / 'diagram.png', size)
         error = np.abs(preview - reference).mean(axis=2)
         report = {'initial_mae': float(error.mean()), 'comparison_size': size, 'rounds': []}
+        report['initial_quality'] = quality(reference, preview, diagram)
+        report['aspect_mode'] = aspect_mode
         for index in range(1, rounds + 1):
             if error.max() == 0:
                 report['stop'] = 'pixel_match'
@@ -283,6 +336,9 @@ def correct(model, source, output, rounds=3, radius=32, recolor=True, aspect_mod
         else:
             report['stop'] = 'round_limit'
         report['final_mae'] = float(error.mean())
+        report['final_quality'] = quality(reference, preview, diagram)
+        report['score_change'] = round(report['final_quality']['score'] -
+                                       report['initial_quality']['score'], 3)
         delivery = Path(temp) / 'result'
         shutil.copytree(best, delivery)
         shutil.copyfile(Path(temp) / 'initial' / 'diagram.png', delivery / 'before.png')
@@ -307,4 +363,5 @@ if __name__ == '__main__':
         parser.error('radius must be between 1 and 128')
     summary = correct(args.diagram, args.reference, args.output, args.rounds, args.radius,
                       not args.keep_colors, args.aspect_mode)
+    print(f"Visual score {summary['initial_quality']['score']} -> {summary['final_quality']['score']}")
     print(f"RGB MAE {summary['initial_mae']:.5f} -> {summary['final_mae']:.5f} ({summary['stop']})")

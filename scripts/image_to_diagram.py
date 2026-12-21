@@ -1,4 +1,4 @@
-"""Convert a light-background block diagram to editable Visio JSON locally."""
+"""Convert a block diagram to editable Visio JSON locally."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -193,7 +193,19 @@ def wires(lines, boxes):
             yield ((pos, start), (pos, end)) if axis else ((start, pos), (end, pos))
 
 
-def routes(runs):
+def marked_crossing(mask, x, y):
+    """Look for a solid junction dot wider than both intersecting strokes."""
+    if mask is None or min(x, y, mask.shape[1]-1-x, mask.shape[0]-1-y) < 7:
+        return False
+    patch = mask[y-7:y+8, x-7:x+8] != 0
+    arms = [patch[i, 3:12].sum() for i in (0, 14)] + [patch[3:12, i].sum() for i in (0, 14)]
+    if not min(arms) or max(arms) > 4:
+        return False
+    offset = max(2, max(arms)//2 + 1)
+    return all(patch[7+i, 7+j] for i in (-offset, offset) for j in (-offset, offset))
+
+
+def routes(runs, mask=None):
     """Split at T junctions, keeping crossings with no endpoint independent."""
     graph = defaultdict(set)
     for p, q in runs:
@@ -206,10 +218,12 @@ def routes(runs):
             if not a[cross]-2 <= p[cross] <= b[cross]+2:
                 continue
             coord = a[axis]
+            joint = (p[0], coord) if axis else (coord, p[1])
             # Snap both runs to the same intersection, even when the short
             # leg of a T stops a pixel before reaching the long one.
             if (min(abs(pt[cross]-p[cross]) for pt in (a, b)) > 2 and
-                    min(abs(pt[axis]-coord) for pt in (p, q)) > 2):
+                    min(abs(pt[axis]-coord) for pt in (p, q)) > 2 and
+                    not marked_crossing(mask, *joint)):
                 continue
             if p[axis]-2 <= coord <= q[axis]+2:
                 cuts = {n for n in cuts if abs(n-coord) > 2} | {coord}
@@ -301,10 +315,12 @@ def connections(mask, boxes, runs, extra):
             y = max(0, min(py-1, height-2))
             taps[point] = dict(id=f'tap{len(taps)+1}', type='rectangle', bounds=[x, y, 2, 2],
                                fill='none', stroke='none', locked=True)
-        x, y = taps[point]['bounds'][:2]
-        return taps[point]['id'], [(px-x)/2, (py-y)/2]
+            if degree[point] == 4 and marked_crossing(mask, px, py):
+                taps[point].update(type='ellipse', bounds=[px-3, py-3, 6, 6], fill=INK)
+        x, y, w, h = taps[point]['bounds']
+        return taps[point]['id'], [(px-x)/w, (py-y)/h]
 
-    chains = list(routes(runs))
+    chains = list(routes(runs, mask))
     degree = Counter(pt for path in chains for pt in (path[0], path[-1]))
     for path in chains:
         start, a = attach(path[0], path[1])
@@ -375,7 +391,9 @@ def diagonals(mask, boxes, runs):
     isolated = mask.copy()
     for box in boxes:
         x, y, w, h = box['bounds']
-        if not any(b is not box and contains(box['bounds'], *b['bounds'][:2]) for b in boxes):
+        if not any(b is not box and contains(box['bounds'], *b['bounds'][:2]) and
+                               contains(box['bounds'], b['bounds'][0]+b['bounds'][2],
+                                        b['bounds'][1]+b['bounds'][3]) for b in boxes):
             cv.rectangle(isolated, (x-1, y-1), (x+w+1, y+h+1), 0, -1)
     for a, b in runs:
         cv.line(isolated, a, b, 0, 3)
@@ -463,13 +481,32 @@ def contains(bounds, cx, cy):
     return x <= cx <= x+w and y <= cy <= y+h
 
 
+def label_owner(boxes, bounds):
+    """Use word overlap and the actual shape, including curved and sloped sides."""
+    x, y, w, h = bounds
+    if min(w, h) <= 0:
+        return None
+    candidates = []
+    for box in boxes:
+        a, b, c, d = box['bounds']
+        dx, dy = abs((2*x+w-2*a)/c-1), abs((2*y+h-2*b)/d-1)
+        if box['type'] == 'diamond' and dx+dy > 1:
+            continue
+        if box['type'] == 'ellipse' and dx*dx+dy*dy > 1:
+            continue
+        overlap = max(0, min(x+w, a+c)-max(x, a))*max(0, min(y+h, b+d)-max(y, b))
+        if overlap >= .65*w*h:
+            candidates.append((c*d, -overlap, dx+dy, box['id']))
+    return min(candidates)[-1] if candidates else None
+
+
 def labels(boxes, words, width, height):
     groups = defaultdict(list)
     for word, (x, y, w, h) in words:
-        if not any(ch.isalnum() for ch in word):
+        word = word.strip()
+        if not word or not (any(ch.isalnum() for ch in word) or word in '+−-=±×÷∑∫√∞∂∇≤≥→'):
             continue
-        parent = next((b['id'] for b in reversed(boxes)
-                       if contains(b['bounds'], x+w/2, y+h/2)), None)
+        parent = label_owner(boxes, (x, y, w, h))
         groups[parent].append((y+h/2, x, word, y, w, h))
 
     result = []
@@ -496,7 +533,9 @@ def labels(boxes, words, width, height):
         if box:
             x, y, w, h = box['bounds']
             has_children = any(b != box and b['bounds'][2] < w and b['bounds'][3] < h and
-                               contains(box['bounds'], *b['bounds'][:2]) for b in boxes)
+                               contains(box['bounds'], *b['bounds'][:2]) and
+                               contains(box['bounds'], b['bounds'][0]+b['bounds'][2],
+                                        b['bounds'][1]+b['bounds'][3]) for b in boxes)
             if not has_children and len(lines) <= 5:
                 font = min(0.71*h/len(lines), 0.87*float(np.median([r[3]-r[1] for r in lines])),
                            1.45*w/max(len(r[4]) for r in lines))
@@ -536,11 +575,23 @@ def parse(image, language='en-US'):
     original_h, original_w = image.shape
     if min(original_h, original_w) < 2:
         raise ValueError('Image too narrow for diagram detection.')
+    # Normalize dark pages and faint scans without clipping regular artwork.
+    sample = image[::max(1, original_h//512), ::max(1, original_w//512)]
+    if np.median(sample) < 96:
+        image = 255-image
+        rgb = None if rgb is None else 255-rgb
+        sample = 255-sample
+    low, high = np.percentile(sample, [.5, 90])
+    if low >= 170 and high-low >= 16:
+        image = np.clip((image.astype(np.float32)-low)*(255/(high-low)), 0, 255).astype(np.uint8)
     image = working_image(image)
     height, width = image.shape
     # Thin antialiased strokes lose contrast after downsampling.
     threshold = 192 + round(5 * max(0, width/original_w - 1))
     mask = (image < threshold).astype(np.uint8)*255
+    if rgb is None and np.median(sample) < 192:
+        local = cv.morphologyEx(image, cv.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        mask[cv.subtract(local, image) < 20] = 0
     if rgb is not None:
         if rgb.shape[:2] != image.shape:
             rgb = cv.resize(rgb, (width, height), interpolation=cv.INTER_CUBIC)
@@ -551,6 +602,15 @@ def parse(image, language='en-US'):
     suppress_lettering(mask)
     lines = list(strokes(mask))
     boxes = blocks(mask, lines, rgb)
+    # Retry tiny schematics at double resolution only if no node survived.
+    if not boxes and max(width, height) <= 512 and np.any(mask):
+        image = cv.resize(image, None, fx=2, fy=2, interpolation=cv.INTER_CUBIC)
+        mask = cv.resize(mask, None, fx=2, fy=2, interpolation=cv.INTER_NEAREST)
+        height, width = image.shape
+        if rgb is not None:
+            rgb = cv.resize(rgb, (width, height))
+        lines = list(strokes(mask))
+        boxes = blocks(mask, lines, rgb)
     wire_mask = mask.copy()
     for box in boxes:
         if box['type'] != 'rectangle':
@@ -629,6 +689,14 @@ def main():
         subprocess.run(['pwsh', '-NoProfile', '-File', str(Path(__file__).with_name('visio_rebuild_scaffold.ps1')),
                         '-DiagramPath', str(path), '-VsdxPath', str(path.with_suffix('.vsdx')),
                         '-ExportFormats', 'png'], check=True)
+        if __package__:
+            from .visual_score import compare
+        else:
+            from visual_score import compare
+        metrics = compare(args.image, path.with_suffix('.png'))
+        report['visual_quality'] = metrics
+        review_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        print(f"Visual score {metrics['score']}/100, edge F1 {metrics['edge_f1']:.4f}")
 
 
 if __name__ == '__main__':

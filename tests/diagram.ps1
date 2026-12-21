@@ -48,6 +48,7 @@ try {
     & python (Join-Path $root 'scripts/visual_correct.py') (Join-Path $root 'tests/fixtures/shifted.json') $ref $output
     if ($LASTEXITCODE) { throw 'Correction failed.' }
     $report = Get-Content (Join-Path $output 'report.json') -Raw | ConvertFrom-Json
+    if ($report.score_change -le 0 -or !$report.final_quality.regions.Count) { throw 'Missing visual score improvement or node diagnostics.' }
     if ($report.final_mae -ge $report.initial_mae) { throw 'No visual improvement.' }
     $diagram = Read-VisioDiagram (Join-Path $output 'diagram.json')
     $expected = Read-VisioDiagram $example

@@ -156,6 +156,28 @@ try {
             throw 'Moving switch broke the connection or its last bend.'
         }
         Write-Output 'PASS: PID styles, 19 bound connectors and an attached bend after moving the switch'
+        $doc.Close()
+        $doc = $null
+
+        $sciVsdx = Join-Path $dir 'science.vsdx'
+        $sciPptx = Join-Path $dir 'science.pptx'
+        & (Join-Path $root 'scripts/visio_rebuild_scaffold.ps1') `
+            -DiagramPath (Join-Path $root 'tests/fixtures/science.json') `
+            -VsdxPath $sciVsdx -ExportFormats png,pptx
+        $doc = $app.Documents.Open($sciVsdx)
+        $shapes = $doc.Pages.Item(1).Shapes
+        if ($shapes.ItemU('node_node0').CellsU('User.RebuildKind').ResultStrU(0) -ne 'hexagon' -or
+            $shapes.ItemU('node_node3').CellsU('User.RebuildKind').ResultStrU(0) -ne 'cylinder' -or
+            !$shapes.ItemU('node_node3').SectionExists(11, 0) -or
+            !$shapes.ItemU('node_node4').SectionExists(11, 0) -or
+            $shapes.ItemU('edge_1').CellsU('ConLineJumpCode').ResultIU -ne 2 -or
+            $shapes.ItemU('node_node5').CellsU('User.RebuildLatex').ResultStrU(0) -ne '\frac{1}{s}') {
+            throw 'Scientific shapes, cylinder/process geometry, line jump or latex metadata lost.'
+        }
+        $doc.Close()
+        $doc = $null
+        if (!(Test-Path -LiteralPath $sciPptx)) { throw 'Missing scientific shapes PPTX.' }
+        Write-Output 'PASS: scientific shapes (hexagon/trapezoid/io/cylinder/process), line jumps, latex metadata and PPTX export'
     } finally {
         if ($doc) { $doc.Saved = $true; $doc.Close() }
         $app.Quit()

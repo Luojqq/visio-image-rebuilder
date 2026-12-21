@@ -29,13 +29,15 @@
       "type": "object", "additionalProperties": false, "required": ["id", "type", "bounds"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
-        "type": {"enum": ["rectangle", "ellipse", "diamond", "text"]},
+        "type": {"enum": ["rectangle", "ellipse", "diamond", "text", "hexagon", "trapezoid", "io", "cylinder", "process"]},
         "bounds": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 100000}},
         "text": {"type": "string"}, "bold": {"type": "boolean"},
         "font": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[^\"\\\\\\u0000-\\u001f]+$"},
         "fontSize": {"$ref": "#/$defs/points"}, "textColor": {"$ref": "#/$defs/color"},
         "lineSpacingPt": {"$ref": "#/$defs/points"},
         "marginPt": {"type": "number", "minimum": 0, "maximum": 512},
+        "groupId": {"$ref": "#/$defs/id"},
+        "latex": {"type": "string", "maxLength": 2048},
         "container": {"type": "boolean"},
         "roundPx": {"type": "number", "minimum": 0, "maximum": 50000},
         "dash": {"$ref": "#/$defs/dash"},
@@ -51,6 +53,7 @@
         "arrow": {"$ref": "#/$defs/arrow"}, "beginArrow": {"$ref": "#/$defs/arrow"},
         "dash": {"$ref": "#/$defs/dash"},
         "fromAnchor": {"$ref": "#/$defs/anchor"}, "toAnchor": {"$ref": "#/$defs/anchor"},
+        "jump": {"type": "boolean"},
         "via": {"type": "array", "items": {"$ref": "#/$defs/point"}},
         "routing": {"enum": ["explicit", "automatic"]}
       }

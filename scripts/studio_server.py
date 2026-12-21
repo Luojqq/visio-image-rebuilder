@@ -2,7 +2,13 @@
 import argparse
 import json
 import re
+import shutil
 import subprocess
+
+if __package__:
+    from . import studio_tasks as tasks
+else:
+    import studio_tasks as tasks
 import threading
 import uuid
 import webbrowser
@@ -18,16 +24,16 @@ from PIL import Image, ImageOps
 if __package__:
     from .image_to_diagram import parse
     from .visual_correct import correct
-    from .visual_score import compare
+    from .visual_score import compare, evaluate_models
 else:
     from image_to_diagram import parse
     from visual_correct import correct
-    from visual_score import compare
+    from visual_score import compare, evaluate_models
 
 HERE = Path(__file__).resolve().parent
 FORMATS = {'png', 'pdf', 'svg', 'pptx'}
 LIMIT = 25 * 1024 * 1024
-STATIC = {'/': ('index.html', 'text/html; charset=utf-8'),
+STATIC = {'/editor.js': ('editor.js', 'text/javascript; charset=utf-8'),'/': ('index.html', 'text/html; charset=utf-8'),
           '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
           '/style.css': ('style.css', 'text/css; charset=utf-8')}
 worker = threading.Lock()
@@ -57,7 +63,7 @@ def recognize(root, data, language):
 def process(root, request):
     job = root / uuid.UUID(hex=request['id']).hex
     source = job / 'source.png'
-    if not source.is_file():
+    if not job.is_dir() or (request.get('correct') and not source.is_file()):
         raise ValueError('任务不存在，请重新添加图片')
     model = request['model']
     formats = set(request.get('formats', []))
@@ -76,15 +82,21 @@ def process(root, request):
         cmd = ['pwsh', '-NoProfile', '-File', str(HERE / 'visio_rebuild_scaffold.ps1'),
                '-DiagramPath', str(result / 'diagram.json'), '-VsdxPath', str(result / 'diagram.vsdx'),
                '-ExportFormats', ','.join(sorted(formats | {'png'}))]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
-    metrics = compare(source, result / 'diagram.png')
+        tasks.run(cmd, check=True, stdout=subprocess.DEVNULL)
+    tasks.checkpoint()
+    metrics = compare(source, result / 'diagram.png', model=model) if source.exists() else {'score': None}
     write_model(result / 'score.json', metrics)
     files = {}
     for path in result.iterdir():
         if path.is_file() and path.suffix in {'.json', '.vsdx', '.png', '.pdf', '.pptx', '.svg'}:
             files[path.name] = '/files/' + path.relative_to(root).as_posix()
+    alias = re.sub(r'[^\w.-]', '_', str(request.get('output', '')))[:80].strip('.')
+    if alias and alias.casefold() != 'diagram':
+        for filename in list(files):
+            if filename.startswith('diagram.'):
+                shutil.copyfile(result / filename, result / (alias + Path(filename).suffix))
     return dict(model=model, files=files, revision=run.name, corrected=result != run,
-                score=metrics['score'], folder=str(result))
+                score=metrics['score'], quality=metrics, folder=str(result))
 
 
 def bundle(root, items):
@@ -101,8 +113,9 @@ def bundle(root, items):
                 raise ValueError('导出结果不完整')
             name = re.sub(r'[^\w.-]', '_', item['name'])[:64].rstrip('.')
             for path in folder.iterdir():
-                if path.is_file() and path.suffix in {'.json', '.vsdx', '.png', '.pdf', '.pptx', '.svg'}:
-                    output.write(path, f'{index:03d}-{name}/{path.name}')
+                if path.stem in ('diagram','report','difference','score','before') and path.is_file() and path.suffix in {'.json', '.vsdx', '.png', '.pdf', '.pptx', '.svg'}:
+                    filename = name + path.suffix if path.stem == 'diagram' and item.get('custom') and name else path.name
+                    output.write(path, f'{index:03d}-{name}/{filename}')
     return dict(url='/files/' + archive.name)
 
 
@@ -124,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             name, mime = STATIC[path]
             return self.send_data((HERE / 'studio' / name).read_bytes(), mime)
+        if path == '/workspace':
+            return self.send_data(json.dumps(tasks.restore(self.server.root)).encode())
         if path == '/example':
             return self.send_data((HERE.parent / 'examples/pid-source.png').read_bytes(), 'image/png')
         if path.startswith('/files/'):
@@ -143,17 +158,46 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= LIMIT:
                 raise ValueError('请选择小于 25 MB 的非空文件')
             data = self.rfile.read(length)
-            with worker:
+            root = self.server.root
+            if self.path == '/cancel':
+                tasks.cancel(json.loads(data)['key'])
+                return self.send_data(b'{}')
+            if self.path == '/save':
+                with tasks.lock:
+                    return self.send_data(json.dumps(tasks.save(root, json.loads(data))).encode())
+            with worker, tasks.task(self.headers.get('X-Task') or uuid.uuid4().hex):
                 if self.path.startswith('/parse/'):
                     reply = recognize(self.server.root, data, self.path[7:])
+                elif self.path == '/import':
+                    model = json.loads(data)
+                    job = root / uuid.uuid4().hex
+                    job.mkdir(parents=True)
+                    write_model(job / 'draft.json', model)
+                    tasks.run(['pwsh', '-NoProfile', '-File', str(HERE / 'check_model.ps1'),
+                               str(job / 'draft.json')], stdout=subprocess.DEVNULL)
+                    reply = dict(id=job.name, model=model)
+                elif self.path == '/history':
+                    folder = tasks.project(root, json.loads(data)['id']) / 'history'
+                    reply = [json.loads(p.read_text(encoding='utf8')) for p in sorted(folder.glob('*.json'))]
+                elif self.path == '/remove':
+                    (tasks.project(root, json.loads(data)['id']) / 'removed').touch()
+                    reply = {}
+                elif self.path == '/storage':
+                    with tasks.lock:
+                        reply = tasks.storage(root, json.loads(data).get('clean') is True)
                 elif self.path == '/bundle':
                     reply = bundle(self.server.root, json.loads(data))
+                elif self.path == '/evaluate':
+                    payload = json.loads(data)
+                    reply = evaluate_models(payload['model'], payload['reference'])
                 elif self.path == '/export':
                     reply = process(self.server.root, json.loads(data))
                 else:
                     return self.send_error(404)
         except Exception as exc:
-            if isinstance(exc, subprocess.CalledProcessError):
+            if self.path == '/import':
+                reason = 'JSON 项目无效，请检查画布、节点和连线，需 PowerShell 7.5+'
+            elif isinstance(exc, subprocess.CalledProcessError):
                 reason = ('OCR 失败，请检查语言包或选择仅图形' if exc.cmd[0] == 'powershell.exe'
                           else 'Office 导出失败，请检查 Visio、PowerPoint 和启动窗口日志')
             else:
@@ -165,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
 def server(port=0, output=None):
     http = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     http.address = '127.0.0.1:' + str(http.server_port)
-    http.root = (output or HERE.parent / 'outputs/studio' / uuid.uuid4().hex).resolve()
+    http.root = (output or HERE.parent / 'outputs/studio/workspace').resolve()
     return http
 
 

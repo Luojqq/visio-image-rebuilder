@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>图纸工作台 · Visio Image Rebuilder</title>
-<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script><script defer src="/editor.js"></script></head>
 <body>
 <header><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#145e55"/><path stroke="white" stroke-width="2" fill="none" d="M12 10 H25 V25 H12"/><rect x="7" y="6" width="10" height="9" rx="2" fill="#adf1ca"/><circle cx="11" cy="25" r="5" fill="white"/></svg>
 <strong>图纸工作台</strong><span class="brand">Visio Image Rebuilder</span><span class="local">●　本机处理</span>
@@ -10,20 +10,31 @@
 <main>
 <aside>
 <h2>图片队列 <span id="count">0</span></h2>
-<input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/bmp" multiple hidden>
-<button id="add" class="wide">＋　添加图片</button>
+<input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/bmp,.json" multiple hidden>
+<button id="add" class="wide">＋ 图片 / JSON</button>
 <label>识别语言<select id="lang"><option value="en-US">英语 · en-US</option><option value="zh-CN">简体中文 · zh-CN</option><option value="off">仅图形</option></select></label>
+<div class="actions"><button id="pause">暂停队列</button><button id="cancel">取消当前</button></div>
+<progress id="progress" max="1" value="0"></progress><small id="timer"></small>
 <div id="queue"></div><button id="bundle" class="wide" hidden>下载已导出文件 ZIP</button><button id="example">载入 PID 示例</button>
+<label>输出文件名<input id="output" placeholder="默认用图片名"></label>
+<button class="wide" id="disk">空间统计与清理</button><p id="saved"></p>
 </aside>
 <section id="workspace">
 <nav><div class="tabs"><button data-mode="draft" class="active">编辑</button><button data-mode="compare">对照</button><button data-mode="render">Visio 预览</button></div>
-<div class="tools"><button id="undo" disabled>撤销</button><button id="minus" aria-label="缩小">−</button><button id="zoom">适应</button><button id="plus" aria-label="放大">＋</button></div></nav>
+<div class="tools"><button id="undo" disabled>撤销</button><button id="redo" disabled>重做</button><button id="minus" aria-label="缩小">−</button><button id="zoom">适应</button><button id="plus" aria-label="放大">＋</button></div></nav>
+<div id="actions" class="actions">
+<select id="kind" aria-label="新图形"><option value="rectangle">矩形</option><option value="ellipse">椭圆</option><option value="diamond">菱形</option><option value="text">文字</option><option value="pid">PID 控制器</option><option value="integrator">积分器</option><option value="sum">求和节点</option><option value="container">虚线分组框</option><option value="trapezoid">梯形</option><option value="hexagon">六边形</option><option value="cylinder">圆柱</option><option value="process">预定义过程</option><option value="io">输入输出</option></select>
+<button id="create">＋ 插入</button><button id="delete">删除</button><button id="duplicate">复制</button>
+<button id="group">组合</button><button id="ungroup">拆组</button>
+<select id="align" aria-label="排列"><option value="">对齐与分布</option><option value="left">左对齐</option><option value="right">右对齐</option><option value="top">顶对齐</option><option value="bottom">底对齐</option><option value="center">水平居中</option><option value="middle">垂直居中</option><option value="horizontal">水平等距</option><option value="vertical">垂直等距</option></select>
+<label class="check"><input type="checkbox" id="snap" checked>吸附</label>
+</div>
 <div id="stage">
 <div id="empty">
 <svg width="230" height="114" viewBox="0 0 230 114" aria-hidden="true">
 <g fill="none" stroke="#39887a" stroke-width="2"><path d="M49 57H95M135 57H156V22H182M156 57V92H182"/><rect x="4" y="41" width="49" height="32" rx="16" fill="#def4e9"/><path d="M110 29L138 57L110 85L82 57Z" fill="#fff1cb" stroke="#be903d"/><rect x="176" y="7" width="49" height="30" rx="6" fill="#def4e9"/><rect x="176" y="77" width="49" height="30" rx="6" fill="white"/></g>
 <path d="M72 52L81 57L72 62M166 17L175 22L166 27M166 87L175 92L166 97" fill="#39887a"/></svg>
-<h1>拖入图片，开始重建</h1><p>支持 PNG、JPEG、WebP 和 BMP，可一次添加多张</p>
+<h1>拖入图片，开始重建</h1><p>支持 PNG、JPEG、WebP、BMP 和项目 JSON，可一次添加多张</p>
 <button id="choose" class="primary">选择本地图片</button></div>
 <div id="panes" hidden></div></div>
 <footer><span id="status" role="status">等待添加图片</span><span id="score"></span></footer>
@@ -33,11 +44,24 @@
 <div id="inspector" hidden>
 <select id="node" aria-label="选择节点"></select>
 <label>文字<textarea id="text" rows="3"></textarea></label>
+<label>公式 LaTeX<input id="latex" placeholder="如 \frac{1}{s}, \alpha_1+\beta_2"></label>
+<div id="symbols" class="symbols" aria-label="快捷科研符号"></div>
 <div class="pair"><label>X<input id="x" type="number" min="0"></label><label>Y<input id="y" type="number" min="0"></label>
 <label>宽度<input id="w" type="number" min="1"></label><label>高度<input id="h" type="number" min="1"></label>
 <label>字号<input id="fontSize" type="number" min="1" max="512"></label><label>填充<input type="color" id="fill"></label></div>
 <label class="check"><input type="checkbox" id="transparent">无填充</label>
 </div>
+<details open><summary>连接线与折点</summary>
+<select id="wire" aria-label="连接线"></select>
+<div class="pair"><label>起点<select id="from"></select></label><label>终点<select id="to"></select></label></div>
+<div class="actions"><button id="connect">新增线</button><button id="relink">重连</button><button id="reverse">反向</button><button id="bend">＋ 折点</button><button id="straight">清折点</button><button id="dropEdge">删线</button></div>
+<label class="check"><input type="checkbox" id="jump">交叉跳线</label>
+</details>
+<details><summary>历史版本</summary><select id="version"></select><p id="diff"></p><button id="restore">恢复版本</button></details>
+<details><summary>多维质量评价</summary>
+<input type="file" id="refFile" accept=".json" hidden>
+<button class="wide" id="evalRef">载入标注 JSON 评测</button>
+<div id="metrics"></div></details>
 <hr><h2>输出设置</h2>
 <div class="checks"><span>✓ VSDX</span><span>✓ PNG</span><span>✓ JSON</span>
 <label><input type="checkbox" value="pptx"> PPTX</label><label><input type="checkbox" value="pdf"> PDF</label><label><input type="checkbox" value="svg"> SVG</label></div>

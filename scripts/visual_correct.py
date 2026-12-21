@@ -4,6 +4,11 @@ import argparse
 import json
 import shutil
 import subprocess
+
+if __package__:
+    from . import studio_tasks as tasks
+else:
+    import studio_tasks as tasks
 import tempfile
 from copy import deepcopy
 from pathlib import Path
@@ -234,7 +239,7 @@ def render(diagram, folder):
     folder.mkdir()
     model = folder / 'diagram.json'
     model.write_text(json.dumps(diagram, ensure_ascii=False, indent=2), encoding='utf-8')
-    subprocess.run(['pwsh', '-NoProfile', '-File', str(Path(__file__).with_name('visio_rebuild_scaffold.ps1')),
+    tasks.run(['pwsh', '-NoProfile', '-File', str(Path(__file__).with_name('visio_rebuild_scaffold.ps1')),
                     '-VsdxPath', str(folder / 'diagram.vsdx'), '-DiagramPath', str(model),
                     '-ExportFormats', 'png'], check=True, stdout=subprocess.DEVNULL)
 

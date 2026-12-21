@@ -5,6 +5,11 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import subprocess
+
+if __package__:
+    from . import studio_tasks as tasks
+else:
+    import studio_tasks as tasks
 import tempfile
 
 import cv2 as cv
@@ -12,8 +17,16 @@ import numpy as np
 from PIL import Image, ImageOps
 
 try:
+    from .science_symbols import (
+        SCIENTIFIC_CHARS, classify_control_role, latex_to_unicode,
+        recognize_formula_image, unicode_to_latex,
+    )
     from .vision_review import review_image
 except ImportError:
+    from science_symbols import (
+        SCIENTIFIC_CHARS, classify_control_role, latex_to_unicode,
+        recognize_formula_image, unicode_to_latex,
+    )
     from vision_review import review_image
 
 INK = '#242021'
@@ -107,8 +120,65 @@ def strokes(mask, gap=0, length=17):
                 yield vertical, x, x + w - 1, y + (h - 1) // 2
 
 
+def _shape_polygon(box):
+    """Return normalized polygon vertices in canvas coordinates for polygonal shapes."""
+    x, y, w, h = box['bounds']
+    kind = box['type']
+    if kind == 'diamond':
+        pts = [(0.5, 0), (1, 0.5), (0.5, 1), (0, 0.5)]
+    elif kind == 'hexagon':
+        pts = [(0, 0.5), (0.2, 0), (0.8, 0), (1, 0.5), (0.8, 1), (0.2, 1)]
+    elif kind == 'trapezoid':
+        pts = [(0.2, 0), (0.8, 0), (1, 1), (0, 1)]
+    elif kind == 'io':
+        pts = [(0.2, 0), (1, 0), (0.8, 1), (0, 1)]
+    else:
+        return None
+    return np.array([[x + w * u, y + h * v] for u, v in pts], dtype=np.float32)
+
+
+def _classify_polygon(c, x, y, w, h, ratio):
+    """Classify non-rectangular closed contours into diamond, ellipse, hexagon, trapezoid or io."""
+    peri = cv.arcLength(c, True)
+    if peri <= 0:
+        return None
+    if .41 <= ratio <= .56:
+        vertices = cv.approxPolyDP(c, .03 * peri, True)
+        expected = [(x + w / 2, y), (x + w, y + h / 2), (x + w / 2, y + h), (x, y + h / 2)]
+        if len(vertices) == 4 and all(
+                np.min(np.linalg.norm((vertices[:, 0] - pt) / [w, h], axis=1)) < .1
+                for pt in expected):
+            return 'diamond'
+    approx = cv.approxPolyDP(c, .025 * peri, True)
+    if len(approx) == 4 and .55 <= ratio <= .88:
+        pts = sorted(approx[:, 0].tolist(), key=lambda p: p[1])
+        top = sorted(pts[:2], key=lambda p: p[0])
+        bot = sorted(pts[2:], key=lambda p: p[0])
+        if (abs(top[0][1] - top[1][1]) <= max(4, .09 * h) and
+                abs(bot[0][1] - bot[1][1]) <= max(4, .09 * h)):
+            wt = top[1][0] - top[0][0]
+            wb = bot[1][0] - bot[0][0]
+            shift = abs((top[0][0] + top[1][0]) - (bot[0][0] + bot[1][0])) / 2
+            if abs(wt - wb) <= max(6, .12 * w) and shift >= max(6, .08 * w):
+                return 'io'
+            if abs(wt - wb) >= max(8, .12 * w):
+                return 'trapezoid'
+    if .69 <= ratio <= .83 and len(c) >= 8:
+        normalized = 2 * (c[:, 0] - [x, y]) / [w - 1, h - 1] - 1
+        radial_err = float(np.mean(np.abs(np.linalg.norm(normalized, axis=1) - 1)))
+        if radial_err < .05:
+            return 'ellipse'
+    if len(approx) == 6 and .62 <= ratio <= .88:
+        xs = approx[:, 0, 0]
+        ys = approx[:, 0, 1]
+        if xs.max() - xs.min() >= .9 * w and ys.max() - ys.min() >= .9 * h:
+            return 'hexagon'
+    return None
+
+
 def blocks(mask, lines, rgb):
     boxes = []
+    cylinder_bodies = []
 
     def add(x, y, w, h, kind='rectangle', **attrs):
         bounds = [x, y, w, h]
@@ -129,21 +199,23 @@ def blocks(mask, lines, rgb):
     # Inner contours survive even when external arrows touch a border.
     for c in cv.findContours(mask, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)[0]:
         x, y, w, h = cv.boundingRect(c)
-        if w < 26 or h < 18:
+        if w < 26 or h < 14:
             continue
         ratio = cv.contourArea(c, oriented=True) / (w*h)
+        if ratio <= 0:
+            continue
+        if h < 18:
+            if .65 <= ratio <= .86 and len(c) >= 8:
+                normalized = 2 * (c[:, 0] - [x, y]) / [w - 1, h - 1] - 1
+                if np.mean(np.abs(np.linalg.norm(normalized, axis=1) - 1)) < .06:
+                    add(x, y, w - 1, h - 1, 'ellipse', _cap_candidate=True)
+            continue
         if ratio < .87:
-            if .41 <= ratio <= .56:
-                vertices = cv.approxPolyDP(c, .03*cv.arcLength(c, True), True)
-                expected = [(x+w/2, y), (x+w, y+h/2), (x+w/2, y+h), (x, y+h/2)]
-                if len(vertices) == 4 and all(
-                        np.min(np.linalg.norm((vertices[:, 0]-pt)/[w, h], axis=1)) < .1
-                        for pt in expected):
-                    add(x, y, w-1, h-1, 'diamond')
-            elif .69 <= ratio <= .83 and len(c) >= 8:
-                normalized = 2*(c[:, 0] - [x, y])/[w-1, h-1] - 1
-                if np.mean(np.abs(np.linalg.norm(normalized, axis=1)-1)) < .05:
-                    add(x, y, w-1, h-1, 'ellipse')
+            kind = _classify_polygon(c, x, y, w, h, ratio)
+            if kind:
+                add(x, y, w - 1, h - 1, kind)
+            elif .68 <= ratio < .87:
+                cylinder_bodies.append((x, y, w - 1, h - 1))
             continue
         corner = min(8, w//5, h//5)
         dx, dy = c[:, 0, 0] - x, c[:, 0, 1] - y
@@ -151,8 +223,44 @@ def blocks(mask, lines, rgb):
         rounded = np.mean(insets) > 3 or min(insets) >= 3
         add(x, y, w-1, h-1, **({'roundPx': corner} if rounded else {}))
 
+    # Merge a top ellipse cap + lower body hole into a single cylinder node.
+    caps_to_drop = set()
+    bodies_to_drop = set()
+    for idx, cap in enumerate(list(boxes)):
+        if cap['type'] != 'ellipse':
+            continue
+        cx, cy, cw, ch = cap['bounds']
+        if ch > cw * 0.5:
+            continue
+        for bx, by, bw, bh in cylinder_bodies:
+            if (abs(bx - cx) <= 6 and abs((bx + bw) - (cx + cw)) <= 6 and
+                    cy <= by <= cy + ch + 4 and bh >= ch * 1.2):
+                nx = min(cx, bx)
+                nw = max(cx + cw, bx + bw) - nx
+                nh = (by + bh) - cy
+                caps_to_drop.add(idx)
+                add(nx, cy, nw, nh, 'cylinder')
+                break
+        else:
+            for bidx, body in enumerate(list(boxes)):
+                if bidx == idx or body['type'] != 'rectangle':
+                    continue
+                bx, by, bw, bh = body['bounds']
+                if (abs(bx - cx) <= 6 and abs((bx + bw) - (cx + cw)) <= 6 and
+                        cy <= by <= cy + ch + 4 and bh >= ch * 1.2):
+                    nx = min(cx, bx)
+                    nw = max(cx + cw, bx + bw) - nx
+                    nh = (by + bh) - cy
+                    caps_to_drop.add(idx)
+                    bodies_to_drop.add(bidx)
+                    add(nx, cy, nw, nh, 'cylinder')
+                    break
+    boxes = [b for i, b in enumerate(boxes)
+             if i not in caps_to_drop and i not in bodies_to_drop and not b.pop('_cap_candidate', False)]
+
     # Match four sides independently for broken, dashed or intersected frames.
-    for dashed, runs in [(False, lines), (True, list(strokes(mask, 7, 41)))]:
+    for dashed, runs, tol in [(False, lines, 3), (True, list(strokes(mask, 7, 41)), 7),
+                              (True, list(strokes(mask, 13, 41)), 14)]:
         horizontal, vertical = [], []
         for axis, start, end, pos in runs:
             if dashed:
@@ -161,7 +269,6 @@ def blocks(mask, lines, rgb):
                 if not 0.42 <= ink.mean() <= 0.92 or np.count_nonzero(np.diff(ink)) < 6:
                     continue
             (vertical if axis else horizontal).append((start, end, pos))
-        tol = 7 if dashed else 3
         for left, right, top in horizontal:
             sides = [(x, b) for a, b, x in vertical if abs(a-top) <= tol and
                      min(abs(x-left), abs(x-right)) <= tol]
@@ -172,10 +279,56 @@ def blocks(mask, lines, rgb):
                     continue
                 if all(any(abs(x-u) <= tol and abs(v-bottom) <= tol for x, v in sides)
                        for u in (left, right)):
+                    if dashed and any(
+                        (inter := max(0, min(right, box['bounds'][0] + box['bounds'][2]) - max(left, box['bounds'][0])) *
+                                  max(0, min(bottom, box['bounds'][1] + box['bounds'][3]) - max(top, box['bounds'][1]))) > 0 and
+                        inter / ((right - left) * (bottom - top) + box['bounds'][2] * box['bounds'][3] - inter) >= 0.85
+                        for box in boxes
+                    ):
+                        continue
                     add(left, top, right-left, bottom-top, **({'dash': 2} if dashed else {}))
+
+    # Recognize predefined process blocks (outer rectangle split by two symmetric vertical bars).
+    drop_strips = set()
+    for i, box in enumerate(boxes):
+        if box['type'] != 'rectangle' or box.get('dash') == 2 or box.get('roundPx'):
+            continue
+        x, y, w, h = box['bounds']
+        if w < 50 or h < 24:
+            continue
+        inner_bars = []
+        for axis, start, end, pos in lines:
+            if axis == 1 and abs(start - y) <= 4 and abs(end - (y + h)) <= 4 and x + 4 < pos < x + w - 4:
+                inner_bars.append(pos)
+        left_bars = [p for p in inner_bars if .06 * w <= p - x <= .24 * w]
+        right_bars = [p for p in inner_bars if .76 * w <= p - x <= .94 * w]
+        if left_bars and right_bars:
+            box['type'] = 'process'
+            for j, other in enumerate(boxes):
+                if j == i or other['type'] != 'rectangle':
+                    continue
+                ox, oy, ow, oh = other['bounds']
+                if abs(oy - y) <= 4 and abs((oy + oh) - (y + h)) <= 4 and ox >= x - 2 and ox + ow <= x + w + 2:
+                    drop_strips.add(j)
+    if drop_strips:
+        boxes = [b for i, b in enumerate(boxes) if i not in drop_strips]
+
     boxes.sort(key=lambda b: (-b['bounds'][2]*b['bounds'][3], b['bounds'][1], b['bounds'][0]))
     for i, box in enumerate(boxes):
         box['id'] = f'box{i+1}'
+    for outer in boxes:
+        if outer['type'] != 'rectangle':
+            continue
+        ox, oy, ow, oh = outer['bounds']
+        has_child = any(
+            inner is not outer and inner['bounds'][2] < ow and inner['bounds'][3] < oh and
+            ox <= inner['bounds'][0] and oy <= inner['bounds'][1] and
+            inner['bounds'][0] + inner['bounds'][2] <= ox + ow and
+            inner['bounds'][1] + inner['bounds'][3] <= oy + oh
+            for inner in boxes
+        )
+        if has_child and (outer.get('dash') == 2 or outer.get('fill') == 'none'):
+            outer['container'] = True
     return boxes
 
 
@@ -183,12 +336,16 @@ def wires(lines, boxes):
     for axis, start, end, pos in lines:
         for box in boxes:
             x, y, w, h = box['bounds']
-            if box['type'] != 'rectangle':
+            if box['type'] not in ('rectangle', 'process', 'cylinder'):
                 continue
             if axis:
                 x, y, w, h = y, x, h, w
             if min(abs(pos-y), abs(pos-y-h)) <= 3 and start >= x-6 and end <= x+w+6:
                 break
+            if box['type'] == 'process' and axis == 1:
+                bx, by, bw, bh = box['bounds']
+                if min(abs(pos - (bx + 0.12 * bw)), abs(pos - (bx + 0.88 * bw))) <= max(6, 0.08 * bw) and start >= by - 6 and end <= by + bh + 6:
+                    break
         else:
             yield ((pos, start), (pos, end)) if axis else ((start, pos), (end, pos))
 
@@ -276,7 +433,7 @@ def anchor(box, point, other, tolerance=5):
     x, y, w, h = box['bounds']
     px, py = point
     ax, ay = (px-x)/w, (py-y)/h
-    if box['type'] == 'rectangle':
+    if box['type'] in ('rectangle', 'process', 'cylinder'):
         horizontal, vertical = py == other[1], px == other[0]
         if not (x-tolerance <= px <= x+w+tolerance and y-tolerance <= py <= y+h+tolerance):
             return
@@ -285,6 +442,22 @@ def anchor(box, point, other, tolerance=5):
             ax = round(ax)
         else:
             ay = round(ay)
+    elif box['type'] in ('hexagon', 'trapezoid', 'io'):
+        poly = _shape_polygon(box)
+        best = None
+        for p1, p2 in zip(poly, np.roll(poly, -1, axis=0)):
+            seg = p2 - p1
+            seg_len2 = float(np.dot(seg, seg))
+            if seg_len2 <= 0:
+                continue
+            t = float(np.clip(np.dot(np.array([px, py]) - p1, seg) / seg_len2, 0.0, 1.0))
+            proj = p1 + t * seg
+            d = float(np.hypot(proj[0] - px, proj[1] - py))
+            if best is None or d < best[0]:
+                best = (d, (proj[0] - x) / w, (proj[1] - y) / h)
+        if not best or best[0] > tolerance:
+            return
+        ax, ay = best[1], best[2]
     else:
         u, v = 2*ax-1, 2*ay-1
         length = np.hypot(u, v) if box['type'] == 'ellipse' else abs(u)+abs(v)
@@ -299,6 +472,84 @@ def anchor(box, point, other, tolerance=5):
 
 def nearest(boxes, point, other, tolerance=5):
     return min((hit for b in boxes if (hit := anchor(b, point, other, tolerance))), default=None)
+
+
+def _mark_crossing_jumps(edges, boxes, taps):
+    """Flag horizontal edges that cross a perpendicular edge without a junction dot."""
+    nodes = {n['id']: n for n in boxes + list(taps.values())}
+    segs = []
+    for idx, edge in enumerate(edges):
+        a = nodes.get(edge['from'])
+        b = nodes.get(edge['to'])
+        if not a or not b:
+            continue
+        ax, ay = edge.get('fromAnchor', [0.5, 0.5])
+        bx, by = edge.get('toAnchor', [0.5, 0.5])
+        p0 = (a['bounds'][0] + a['bounds'][2] * ax, a['bounds'][1] + a['bounds'][3] * ay)
+        p1 = (b['bounds'][0] + b['bounds'][2] * bx, b['bounds'][1] + b['bounds'][3] * by)
+        pts = [p0, *[tuple(p) for p in edge.get('via', [])], p1]
+        for u, v in zip(pts, pts[1:]):
+            if abs(u[1] - v[1]) <= 2 and abs(u[0] - v[0]) >= 12:
+                segs.append((idx, 0, min(u[0], v[0]), max(u[0], v[0]), (u[1] + v[1]) / 2))
+            elif abs(u[0] - v[0]) <= 2 and abs(u[1] - v[1]) >= 12:
+                segs.append((idx, 1, min(u[1], v[1]), max(u[1], v[1]), (u[0] + v[0]) / 2))
+    for e1, axis1, s1, t1, c1 in segs:
+        if axis1 != 0:
+            continue
+        for e2, axis2, s2, t2, c2 in segs:
+            if axis2 != 1 or e1 == e2:
+                continue
+            if s1 + 6 < c2 < t1 - 6 and s2 + 6 < c1 < t2 - 6:
+                edges[e1]['jump'] = True
+
+
+def _bridge_jump_hops(runs, mask):
+    """Reconnect collinear wire halves separated by a small semicircular jump hop."""
+    if mask is None:
+        return list(runs)
+    result = list(runs)
+    merged = set()
+    additions = []
+    for axis in (0, 1):
+        by_line = defaultdict(list)
+        for idx, (a, b) in enumerate(result):
+            if (a[0] == b[0]) == bool(axis):
+                coord = a[0] if axis else a[1]
+                lo, hi = (min(a[1], b[1]), max(a[1], b[1])) if axis else (min(a[0], b[0]), max(a[0], b[0]))
+                by_line[coord].append((lo, hi, idx))
+        for coord, items in by_line.items():
+            items.sort()
+            i = 0
+            while i + 1 < len(items):
+                lo1, hi1, idx1 = items[i]
+                lo2, hi2, idx2 = items[i + 1]
+                gap = lo2 - hi1
+                if 5 <= gap <= 24:
+                    cross = any(
+                        (a[0] == b[0]) != bool(axis) and
+                        (hi1 - 2 <= (a[0] if not axis else a[1]) <= lo2 + 2) and
+                        (min(a[1] if not axis else a[0], b[1] if not axis else b[0]) + 4 < coord <
+                         max(a[1] if not axis else a[0], b[1] if not axis else b[0]) - 4)
+                        for a, b in result
+                    )
+                    if cross:
+                        h, w = mask.shape
+                        if axis == 0:
+                            band = mask[max(0, coord - 14):min(h, coord + 15), max(0, hi1):min(w, lo2 + 1)]
+                        else:
+                            band = mask[max(0, hi1):min(h, lo2 + 1), max(0, coord - 14):min(w, coord + 15)]
+                        if np.count_nonzero(band) >= gap:
+                            merged.update((idx1, idx2))
+                            pt1 = (coord, lo1) if axis else (lo1, coord)
+                            pt2 = (coord, hi2) if axis else (hi2, coord)
+                            items[i + 1] = (lo1, hi2, -1)
+                            additions.append((pt1, pt2))
+                i += 1
+    if not merged:
+        return result
+    kept = [r for idx, r in enumerate(result) if idx not in merged]
+    kept.extend(additions)
+    return kept
 
 
 def connections(mask, boxes, runs, extra):
@@ -320,7 +571,8 @@ def connections(mask, boxes, runs, extra):
         x, y, w, h = taps[point]['bounds']
         return taps[point]['id'], [(px-x)/w, (py-y)/h]
 
-    chains = list(routes(runs, mask))
+    bridged = _bridge_jump_hops(runs, mask)
+    chains = list(routes(bridged, mask))
     degree = Counter(pt for path in chains for pt in (path[0], path[-1]))
     for path in chains:
         start, a = attach(path[0], path[1])
@@ -344,6 +596,7 @@ def connections(mask, boxes, runs, extra):
                           'arrow': 4 if has_arrow(mask, q, p) else 0, **PEN})
         elif dashed:
             paths.append(dict(points=[p, q], dash=2, **PEN))
+    _mark_crossing_jumps(edges, boxes, taps)
     active = {edge[k] for edge in edges for k in ('from', 'to')}
     return [tap for tap in taps.values() if tap['id'] in active], edges, paths
 
@@ -442,7 +695,7 @@ def recognize(image, language, zoom=3):
         png = Path(temp) / 'ocr.png'
         Image.fromarray(cv.resize(image, None, fx=scale, fy=scale, interpolation=cv.INTER_CUBIC)).save(png)
         helper = Path(__file__).with_name('windows_ocr.ps1')
-        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive',
+        result = tasks.run(['powershell.exe', '-NoProfile', '-NonInteractive',
                                  '-ExecutionPolicy', 'Bypass', '-File', str(helper), str(png), language],
                                 check=True, stdout=subprocess.PIPE)
         for word in json.loads(result.stdout.decode('utf-8-sig')):
@@ -486,6 +739,7 @@ def label_owner(boxes, bounds):
     x, y, w, h = bounds
     if min(w, h) <= 0:
         return None
+    cx, cy = x + w / 2, y + h / 2
     candidates = []
     for box in boxes:
         a, b, c, d = box['bounds']
@@ -494,6 +748,10 @@ def label_owner(boxes, bounds):
             continue
         if box['type'] == 'ellipse' and dx*dx+dy*dy > 1:
             continue
+        if box['type'] in ('hexagon', 'trapezoid', 'io'):
+            poly = _shape_polygon(box)
+            if cv.pointPolygonTest(poly, (float(cx), float(cy)), False) < 0:
+                continue
         overlap = max(0, min(x+w, a+c)-max(x, a))*max(0, min(y+h, b+d)-max(y, b))
         if overlap >= .65*w*h:
             candidates.append((c*d, -overlap, dx+dy, box['id']))
@@ -502,9 +760,10 @@ def label_owner(boxes, bounds):
 
 def labels(boxes, words, width, height):
     groups = defaultdict(list)
+    allowed_symbols = set('+−-=±×÷∑∫√∞∂∇≤≥≠≈→←↔') | SCIENTIFIC_CHARS
     for word, (x, y, w, h) in words:
         word = word.strip()
-        if not word or not (any(ch.isalnum() for ch in word) or word in '+−-=±×÷∑∫√∞∂∇≤≥→'):
+        if not word or not (any(ch.isalnum() for ch in word) or any(ch in allowed_symbols for ch in word)):
             continue
         parent = label_owner(boxes, (x, y, w, h))
         groups[parent].append((y+h/2, x, word, y, w, h))
@@ -540,8 +799,12 @@ def labels(boxes, words, width, height):
                 font = min(0.71*h/len(lines), 0.87*float(np.median([r[3]-r[1] for r in lines])),
                            1.45*w/max(len(r[4]) for r in lines))
                 font = round(max(1, min(512, font)), 1)
-                box.update(text='\n'.join(r[4] for r in lines), font='Times New Roman',
+                text = '\n'.join(r[4] for r in lines)
+                box.update(text=text, font='Times New Roman',
                            marginPt=0, fontSize=font, lineSpacingPt=font, textColor=INK)
+                formula = unicode_to_latex(text)
+                if formula:
+                    box['latex'] = formula
                 continue
         for left, top, right, bottom, text in lines:
             pad = min(0.07*(right-left)+3, left, width-right)
@@ -550,10 +813,14 @@ def labels(boxes, words, width, height):
             if x2 <= x1 or y2 <= y1:
                 continue
             font = round(max(1, min(512, (bottom-top)*0.84)), 1)
-            result.append(dict(id=f'text{len(result)+1}', type='text', text=text,
-                               bounds=[x1, y1, x2-x1, y2-y1], font='Times New Roman',
-                               fontSize=font, marginPt=0, lineSpacingPt=font, textColor=INK,
-                               bold=bool(box and top < box['bounds'][1]+box['bounds'][3]*0.25)))
+            entry = dict(id=f'text{len(result)+1}', type='text', text=text,
+                         bounds=[x1, y1, x2-x1, y2-y1], font='Times New Roman',
+                         fontSize=font, marginPt=0, lineSpacingPt=font, textColor=INK,
+                         bold=bool(box and top < box['bounds'][1]+box['bounds'][3]*0.25))
+            formula = unicode_to_latex(text)
+            if formula:
+                entry['latex'] = formula
+            result.append(entry)
     return result
 
 
@@ -561,9 +828,19 @@ def erase_outline(image, box, color):
     x, y, w, h = box['bounds']
     if box['type'] == 'ellipse':
         cv.ellipse(image, (x+w//2, y+h//2), (w//2, h//2), 0, 0, 360, color, 4)
-    elif box['type'] == 'diamond':
-        vertices = [(x+w//2, y), (x+w, y+h//2), (x+w//2, y+h), (x, y+h//2)]
-        cv.polylines(image, [np.array(vertices, np.int32)], True, color, 4)
+    elif box['type'] in ('diamond', 'hexagon', 'trapezoid', 'io'):
+        poly = _shape_polygon(box).astype(np.int32)
+        cv.polylines(image, [poly], True, color, 4)
+    elif box['type'] == 'cylinder':
+        rx, ry = max(1, w // 2), max(1, round(h * 0.13))
+        cv.ellipse(image, (x + rx, y + ry), (rx, ry), 0, 0, 360, color, 4)
+        cv.ellipse(image, (x + rx, y + h - ry), (rx, ry), 0, 0, 180, color, 4)
+        cv.line(image, (x, y + ry), (x, y + h - ry), color, 4)
+        cv.line(image, (x + w, y + ry), (x + w, y + h - ry), color, 4)
+    elif box['type'] == 'process':
+        cv.rectangle(image, (x, y), (x+w, y+h), color, 3)
+        cv.line(image, (x + round(w * 0.12), y), (x + round(w * 0.12), y + h), color, 3)
+        cv.line(image, (x + round(w * 0.88), y), (x + round(w * 0.88), y + h), color, 3)
     else:
         cv.rectangle(image, (x, y), (x+w, y+h), color, 2)
 
@@ -636,6 +913,34 @@ def parse(image, language='en-US'):
     return restore_units(model, original_w, original_h)
 
 
+def detect_feedback_loops(model):
+    """Find directed cycles (including self-loops) in the connector graph."""
+    adj = defaultdict(list)
+    for idx, edge in enumerate(model.get('edges', [])):
+        u, v = edge.get('from'), edge.get('to')
+        if not u or not v:
+            continue
+        if edge.get('arrow', 5):
+            adj[u].append((v, idx))
+        if edge.get('beginArrow', 0):
+            adj[v].append((u, idx))
+    loops = []
+    seen = set()
+    for start in sorted(adj):
+        stack = [(start, [start], [])]
+        while stack:
+            cur, path, e_ids = stack.pop()
+            for nxt, e_idx in adj.get(cur, []):
+                if (nxt == start and e_ids) or (nxt == start and cur == start):
+                    sig = tuple(sorted(e_ids + [e_idx]))
+                    if sig not in seen:
+                        seen.add(sig)
+                        loops.append({'nodes': path + [start], 'edges': e_ids + [e_idx]})
+                elif nxt not in path and len(path) < 8:
+                    stack.append((nxt, path + [nxt], e_ids + [e_idx]))
+    return loops
+
+
 def review_report(model, source, language):
     """List recognition decisions that need human semantic verification."""
     labels = [{'node': node['id'], 'text': node.get('text', ''),
@@ -647,12 +952,19 @@ def review_report(model, source, language):
              for index, edge in enumerate(model['edges'], 1)]
     icons = [{'path': index, 'status': 'contour_only', 'meaning': None}
              for index, _ in enumerate(model.get('paths', []), 1)]
+    scientific = [
+        {'node': node['id'], 'role': role, 'latex': node.get('latex')}
+        for node in model['nodes']
+        if (role := classify_control_role(node)) or node.get('latex')
+    ]
     return {
         'source': str(source),
         'ocr': {'engine': 'Windows OCR' if language else None,
                 'language': language, 'labels': labels},
         'connectivity': edges,
         'traced_paths': icons,
+        'scientific_elements': scientific,
+        'feedback_loops': detect_feedback_loops(model),
         'notice': 'Geometry checks do not validate OCR text, arrow direction, junction semantics, or icon meaning.'
     }
 
@@ -663,6 +975,8 @@ def main():
     parser.add_argument('output', type=Path, help='New directory for diagram.json and optional exports')
     parser.add_argument('--language', default='en-US', help='Installed Windows OCR language')
     parser.add_argument('--no-ocr', action='store_true', help='Detect geometry only')
+    parser.add_argument('--formula-ocr', action='store_true',
+                        help='Run optional rapid-latex-ocr on unlabeled or math-heavy nodes')
     parser.add_argument('--vision-review', action='store_true',
                         help='Upload the source image for optional multimodal semantic review')
     parser.add_argument('--vision-model', default='gpt-4o-mini', help='Model for --vision-review')
@@ -674,7 +988,24 @@ def main():
         rgba = ImageOps.exif_transpose(source).convert('RGBA')
         rgb = Image.new('RGB', rgba.size, 'white')
         rgb.paste(rgba, mask=rgba.getchannel('A'))
-        model = parse(np.asarray(rgb), None if args.no_ocr else args.language)
+        rgb_arr = np.asarray(rgb)
+        model = parse(rgb_arr, None if args.no_ocr else args.language)
+        if args.formula_ocr:
+            for node in model['nodes']:
+                if node.get('container') or node.get('stroke') == 'none':
+                    continue
+                x, y, w, h = [int(round(v)) for v in node['bounds']]
+                if w < 16 or h < 12:
+                    continue
+                crop = rgb_arr[max(0, y + 2):min(rgb_arr.shape[0], y + h - 2),
+                               max(0, x + 2):min(rgb_arr.shape[1], x + w - 2)]
+                if crop.size == 0:
+                    continue
+                latex = recognize_formula_image(crop)
+                if latex:
+                    node['latex'] = latex
+                    if not node.get('text'):
+                        node['text'] = latex_to_unicode(latex)
     args.output.mkdir(parents=True)
     path = args.output / 'diagram.json'
     path.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -686,14 +1017,14 @@ def main():
     print(f"Saved {path} ({len(model['nodes'])} nodes, {len(model['edges'])} connections). "
           f'Review checklist saved to {review_path}.')
     if args.render:
-        subprocess.run(['pwsh', '-NoProfile', '-File', str(Path(__file__).with_name('visio_rebuild_scaffold.ps1')),
+        tasks.run(['pwsh', '-NoProfile', '-File', str(Path(__file__).with_name('visio_rebuild_scaffold.ps1')),
                         '-DiagramPath', str(path), '-VsdxPath', str(path.with_suffix('.vsdx')),
                         '-ExportFormats', 'png'], check=True)
         if __package__:
             from .visual_score import compare
         else:
             from visual_score import compare
-        metrics = compare(args.image, path.with_suffix('.png'))
+        metrics = compare(args.image, path.with_suffix('.png'), model=model)
         report['visual_quality'] = metrics
         review_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
         print(f"Visual score {metrics['score']}/100, edge F1 {metrics['edge_f1']:.4f}")

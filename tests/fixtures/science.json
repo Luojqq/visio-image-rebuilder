@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "canvas": {
+    "width": 900,
+    "height": 480,
+    "dpi": 96
+  },
+  "nodes": [
+    {
+      "type": "hexagon",
+      "id": "node0",
+      "bounds": [30, 30, 170, 100],
+      "text": "hexagon"
+    },
+    {
+      "type": "trapezoid",
+      "id": "node1",
+      "bounds": [310, 30, 170, 100],
+      "text": "trapezoid"
+    },
+    {
+      "type": "io",
+      "id": "node2",
+      "bounds": [590, 30, 170, 100],
+      "text": "io"
+    },
+    {
+      "type": "cylinder",
+      "id": "node3",
+      "bounds": [30, 245, 170, 100],
+      "text": "cylinder"
+    },
+    {
+      "type": "process",
+      "id": "node4",
+      "bounds": [310, 245, 170, 100],
+      "text": "process"
+    },
+    {
+      "type": "ellipse",
+      "id": "node5",
+      "bounds": [590, 245, 170, 100],
+      "text": "1/s",
+      "latex": "\\frac{1}{s}"
+    }
+  ],
+  "edges": [
+    {
+      "to": "node1",
+      "jump": true,
+      "routing": "automatic",
+      "from": "node0"
+    },
+    {
+      "to": "node4",
+      "from": "node4"
+    }
+  ]
+}

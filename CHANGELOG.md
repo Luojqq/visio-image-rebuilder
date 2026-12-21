@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Stage 4 workbench reliability and full graphical editor: auto-save and reload recovery, JSON project import, version history comparison and rollback, undo/redo/clipboard/delete shortcuts, stale-download clearing after failed exports, live queue progress/timer, pause/cancel/retry, Office subprocess timeouts, custom output filenames, and workspace disk stats/cleanup.
+- Add Stage 5 scientific diagram support and multi-dimensional quality evaluation: recognize and render hexagons, trapezoids, I/O parallelograms, cylinders, predefined processes, multi-level nested dashed containers, crossing line jumps (`jump: true`), feedback loops, control blocks (PID/integrator/summing junction) and LaTeX/scientific symbols (`latex` + `User.RebuildLatex`, with optional `rapid-latex-ocr`); add image-based arrow polarity checking and 6-dimension semantic evaluation (shape, text, connections, arrow direction, layout, style).
 - Add a loopback-only Chinese workbench with drag-and-drop queues, node editing, undo, source comparison, Office previews, one-round refinement and batch ZIP downloads. Launch with Studio.cmd.
 
 - Detect dotted junctions, normalize faint and dark diagrams, retry tiny schematics and match OCR labels to shape interiors.

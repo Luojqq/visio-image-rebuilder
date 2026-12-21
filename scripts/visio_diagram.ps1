@@ -109,6 +109,53 @@ function Draw-VisioDiagram($Diagram) {
         $weight = $node.linePt ?? 1
         switch ($node.type) {
             'rectangle' { $shape = RectTL $x $y $w $h -fill $fill -line $line -linePt $weight -roundPx $node.roundPx -dash ($node.dash ?? 1) }
+            { $_ -in 'hexagon','trapezoid','io','cylinder','process' } {
+                $points = switch ($node.type) {
+                    'hexagon' { 0,.5,.2,0,.8,0,1,.5,.8,1,.2,1,0,.5 }
+                    'trapezoid' { 0,1,.2,0,.8,0,1,1,0,1 }
+                    'io' { 0,1,.2,0,1,0,.8,1,0,1 }
+                    'process' { 0,0,1,0,1,1,0,1,0,0 }
+                    'cylinder' {
+                        foreach ($i in 0..20) {
+                            .5 - .5 * [Math]::Cos($i * [Math]::PI / 20)
+                            .13 - .13 * [Math]::Sin($i * [Math]::PI / 20)
+                        }
+                        foreach ($i in 0..20) {
+                            .5 + .5 * [Math]::Cos($i * [Math]::PI / 20)
+                            .87 + .13 * [Math]::Sin($i * [Math]::PI / 20)
+                        }
+                        0,.13
+                    }
+                }
+                $coords = [double[]]@(for ($i=0; $i -lt $points.Count; $i+=2) {
+                    VX ($x + $w*$points[$i]); VY ($y + $h*$points[$i+1])
+                })
+                $shape = $script:Page.DrawPolyline($coords,0)
+                Style-Shape $shape $fill $line $weight ($node.dash ?? 1)
+                Set-Cell $shape 'ObjType' '1'
+                if ($node.type -in 'cylinder','process') {
+                    $section = $shape.AddSection(11)
+                    $shape.AddRow($section, 0, 137) | Out-Null
+                    $shape.CellsSRC($section,0,0).FormulaU = '1'
+                    $shape.CellsSRC($section,0,1).FormulaU = '0'
+                    $shape.CellsSRC($section,0,2).FormulaU = '0'
+                    $segments = if ($node.type -eq 'process') { .12,1,.12,0,.88,1,.88,0 } else {
+                        foreach ($i in 0..20) {
+                            .5 - .5 * [Math]::Cos($i * [Math]::PI / 20)
+                            .87 - .13 * [Math]::Sin($i * [Math]::PI / 20)
+                        }
+                    }
+                    for ($i=0; $i -lt $segments.Count; $i+=2) {
+                        $tag = if ($i -eq 0 -or ($node.type -eq 'process' -and $i -eq 4)) { 138 } else { 139 }
+                        $row = $shape.AddRow($section, -2, $tag)
+                        $shape.CellsSRC($section,$row,0).FormulaU = "Width*$($segments[$i])"
+                        $shape.CellsSRC($section,$row,1).FormulaU = "Height*$($segments[$i+1])"
+                    }
+                }
+                if (!$shape.SectionExists(242, 0)) { $shape.AddSection(242) | Out-Null }
+                $shape.AddNamedRow(242,'RebuildKind',0) | Out-Null
+                Set-Cell $shape 'User.RebuildKind' ('"' + $node.type + '"')
+            }
             'diamond' {
                 $mx = VX ($x + $w / 2)
                 $my = VY ($y + $h / 2)
@@ -126,10 +173,16 @@ function Draw-VisioDiagram($Diagram) {
         }
         if ($containerIds.ContainsKey($node.id)) { Set-Cell $shape 'ObjType' '0' }
         $shape.NameU = 'node_' + $node.id
-        if ($node.text) {
+        if ($node.latex) {
+            if (!$shape.SectionExists(242, 0)) { $shape.AddSection(242) | Out-Null }
+            $shape.AddNamedRow(242, 'RebuildLatex', 0) | Out-Null
+            Set-Cell $shape 'User.RebuildLatex' ('"' + ($node.latex -replace '"', '""') + '"')
+        }
+        $labelText = if ($node.text) { $node.text } elseif ($node.latex) { $node.latex } else { $null }
+        if ($labelText) {
             $font = 'FONT("{0}")' -f ($node.font ?? 'SimSun')
             $color = ConvertTo-VisioColor ($node.textColor ?? '#111111')
-            Set-Text $shape $node.text ($node.fontSize ?? 12) $color ([bool]$node.bold) -fontFormula $font
+            Set-Text $shape $labelText ($node.fontSize ?? 12) $color ([bool]$node.bold) -fontFormula $font
             Set-Cell $shape 'Char.AsianFont' $font
             if ($node.lineSpacingPt) { Set-Cell $shape 'Para.SpLine' "$($node.lineSpacingPt) pt" }
             if ($null -ne $node.marginPt) {
@@ -176,5 +229,9 @@ function Draw-VisioDiagram($Diagram) {
         }
         $wire.NameU = 'edge_' + (++$index)
         Set-VisioLineStyle $wire $edge 5
+        if ($edge.jump) {
+            Set-Cell $wire 'ConLineJumpCode' '2'
+            Set-Cell $wire 'ConLineJumpStyle' '1'
+        }
     }
 }

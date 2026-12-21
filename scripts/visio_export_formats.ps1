@@ -89,6 +89,7 @@ function ConvertTo-PowerPointColor($Shape, [string]$CellName, [int]$Fallback = 0
 }
 
 function Test-VisioFreeform($Shape) {
+    if ($Shape.CellExistsU('User.RebuildKind',0)) { return $false }
     if ($Shape.NameU -like 'path_*') { return $true }
     # Older generated paths have default Visio names.
     if ($Shape.OneD -or $Shape.RowCount(10) -lt 3 -or $Shape.Text) { return $false }
@@ -660,7 +661,12 @@ function Export-VisioPptx {
             $rowCount = $source.RowCount(10)
             $rounding = 0.0
             try { $rounding = [double]$source.CellsU('Rounding').ResultIU } catch { }
-            if ($rowCount -eq 2) { $kind = $msoOval }
+            if ($source.CellExistsU('User.RebuildKind',0)) {
+                $types = @{ trapezoid=3; hexagon=10; io=2; cylinder=13; process=65 }
+                $kind = $types[$source.CellsU('User.RebuildKind').ResultStrU(0)]
+                if (!$kind) { $kind = 1 }
+            }
+            elseif ($rowCount -eq 2) { $kind = $msoOval }
             elseif ($rowCount -eq 3) { $kind = $msoDiamond }
             elseif ($rounding -gt 0) { $kind = $msoRoundRect }
             else { $kind = $msoRectangle }

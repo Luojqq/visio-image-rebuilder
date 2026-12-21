@@ -10,11 +10,13 @@ This skill is especially tuned for Chinese technical-bid flowcharts: repeated su
 
 ## Local browser workbench
 
-Install dependencies with `python -m pip install -r requirements.txt` on Windows. Double-click `Studio.cmd` or run `python scripts/studio_server.py`. Select an installed OCR language or geometry only, then drop PNG, JPEG, WebP or BMP files (up to 25 MB and 24 megapixels each). Click or drag a node, edit labels, sizes and colors, and compare the draft with the source. The draft approximates routing and fonts.
+Install dependencies with `python -m pip install -r requirements.txt` on Windows. Double-click `Studio.cmd` or run `python scripts/studio_server.py`. Select an installed OCR language or geometry only, then drop PNG, JPEG, WebP, BMP or existing diagram JSON files. Edits auto-save to the local workspace and restore automatically after page refresh, with version history comparison and rollback.
 
-Export one image or the full queue to VSDX, PNG and JSON, optionally adding PPTX, PDF and SVG. Review the actual render and score, retry failed items, or download completed revisions as a ZIP. One correction round generates a separate revision with a difference image and report. Export again after edits. Rendering needs desktop Visio and PowerShell 7.5+, plus PowerPoint for PPTX.
+The built-in graphical editor supports adding/deleting nodes (rectangles, ellipses, diamonds, trapezoids, hexagons, cylinders, predefined processes, I/O parallelograms, PID controllers, integrators, summing junctions and dashed containers), snap-to-align dragging, handle resizing, multi-select grouping, alignment/distribution, copy/paste, undo/redo, LaTeX & scientific symbol entry, and full edge editing (create, relink, reverse arrows, drag bend handles, line jumps).
 
-The server listens on loopback only. Files persist in `outputs/studio/` when removed from the queue. Save edits before refreshing. Close the launch window to stop the service. For the optional browser test, install Playwright and its Chromium browser and run `python tests/studio_browser.py`.
+Export one image or the full queue to VSDX, PNG and JSON, optionally adding PPTX, PDF and SVG. Batch jobs feature live progress and elapsed timers, pause/cancel controls, Office subprocess timeout guards, custom output filenames, failed-job retry, workspace disk usage statistics & safe cleanup, and automatic clearing of stale downloads after failed exports. Review the actual render, visual score, arrow-direction consistency check, or upload a ground-truth JSON for 6-dimension semantic evaluation. Rendering needs desktop Visio and PowerShell 7.5+, plus PowerPoint for PPTX.
+
+The server listens on loopback only. Files persist in `outputs/studio/` when removed from the queue. Close the launch window to stop the service. For the optional browser test, install Playwright and its Chromium browser and run `python tests/studio_browser.py`.
 
 ## Example · PID digital twin control system
 
@@ -71,19 +73,20 @@ The parser writes `diagram.json`. With `--render`, desktop Visio and PowerShell 
 
 The parser enhances faint lines, converts dark pages to light backgrounds and retries tiny images at double scale when no blocks survive. A solid dot can join crossing wires. Label assignment checks overlap and node shape. Review junctions, spelling and equations manually. The parser keeps common operators and Unicode scientific notation returned by OCR.
 
-### Compare a reference and a reconstruction
+### Compare a reference and a reconstruction (multi-dimensional evaluation)
 
 ```powershell
-python scripts/visual_score.py examples/pid-source.png docs/images/pid-auto.png
+python scripts/visual_score.py examples/pid-source.png docs/images/pid-auto.png --model outputs/pid-auto/diagram.json
+python scripts/visual_score.py --model outputs/pid-auto/diagram.json --ref-model examples/pid.json
 ```
 
-This command runs without Visio. Parsing with `--render` also records `visual_quality` in `review.json`. Compare revisions of the same source using `100 * (0.7 * edge F1 + 0.3 * (1 - RGB MAE / 255))`. Edge matches allow one comparison pixel of displacement. The score cannot validate text or connectivity. Correction reports include `initial_quality`, `final_quality` and `score_change`. Inspect `final_quality.regions` for nodes with the highest local error. Changes that lower the score are rejected even if MAE improves.
+This command runs without Visio. Visual similarity uses `100 * (0.7 * edge F1 + 0.3 * (1 - RGB MAE / 255))`. Passing `--model` also runs image-based arrow polarity verification against the source image to flag reversed arrowheads. Passing `--model` and `--ref-model` computes a 6-dimension weighted semantic evaluation: shape accuracy (20%), text accuracy (20%), connection topology (25%), arrow direction accuracy (15%), layout fidelity (10%), and color/style fidelity (10%).
 
-Each run also writes `review.json`, a checklist of labels, connections, arrow directions, and traced contours whose semantics still need human verification. It does not provide OCR confidence or semantic recognition.
+Each run also writes `review.json`, a checklist of labels, connections, arrow directions, traced contours, scientific/control elements (PID, integrators, summing junctions, LaTeX formulas) and detected feedback loops whose semantics still need human verification. It does not provide OCR confidence or semantic recognition.
 
 To request an optional multimodal review, set `OPENAI_API_KEY` and add `--vision-review` to the parser command. The default model is `gpt-4o-mini`. Choose another with `--vision-model`, or set `OPENAI_BASE_URL` for a compatible API. This uploads the source image. Suggestions go to `review.json` and never overwrite the diagram model automatically.
 
-Use light backgrounds with dark borders. The parser adjusts detection scale using glyph heights, suppresses aligned lettering and maps coordinates back to source pixels. It detects rectangles, rounded boxes, ellipses, diamonds and solid fills. It handles orthogonal routes, straight diagonal links between nodes and regular horizontal or vertical dashes. Small symbols near open wire ends may be traced as independent paths, without inferring their meaning. Check labels, junctions, arrow directions and icons before delivery.
+Use light backgrounds with dark borders. The parser adjusts detection scale using glyph heights, suppresses aligned lettering and maps coordinates back to source pixels. It detects rectangles, rounded boxes, ellipses, diamonds, hexagons, trapezoids, I/O parallelograms, cylinders, predefined processes, multi-level nested dashed containers and solid fills. It handles orthogonal routes, crossing line jumps (`jump: true`), straight diagonal links between nodes and regular horizontal or vertical dashes, preserves Greek letters/subscripts/operators with canonical `latex` metadata (and optional `--formula-ocr` via `rapid-latex-ocr`), and traces small symbols near open wire ends. Check labels, junctions, arrow directions and icons before delivery.
 
 ### Render the reviewed JSON
 
@@ -96,7 +99,7 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 
 Omit `-ExportFormats png` for a VSDX alone. JSON-mode PNG export includes the reference canvas margins. The temporary frame used for export is absent from the saved document.
 
-The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with literal Unicode labels. `canvas.width` and `canvas.height` are the reference dimensions. Each `bounds` array contains `[left, top, width, height]` in canvas units, measured from the top left. Each node has a unique `id` and a `type` of `rectangle`, `ellipse`, `diamond` or `text`. `text` nodes have no visible border or fill. Node order determines drawing order. `fill` and `stroke` accept `#RRGGBB` or `none`. `fontSize` and `linePt` use points. Each edge connects `from` and `to` node IDs with dynamic glue. Use the same ID for `from` and `to` for a self-loop. `arrow` accepts 0, 4 or 5. `locked` excludes a node from correction while leaving it editable in Visio.
+The [schema](scripts/diagram.schema.json) defines version 1. Use UTF-8 with literal Unicode labels. `canvas.width` and `canvas.height` are the reference dimensions. Each `bounds` array contains `[left, top, width, height]` in canvas units, measured from the top left. Each node has a unique `id` and a `type` of `rectangle`, `ellipse`, `diamond`, `hexagon`, `trapezoid`, `io`, `cylinder`, `process` or `text`. Optional node properties include `latex` (stored in JSON and Visio `User.RebuildLatex`) and `groupId`. Optional edge property `jump: true` enables Visio line jumps at crossings. `text` nodes have no visible border or fill. Node order determines drawing order. `fill` and `stroke` accept `#RRGGBB` or `none`. `fontSize` and `linePt` use points. Each edge connects `from` and `to` node IDs with dynamic glue. Use the same ID for `from` and `to` for a self-loop. `arrow` accepts 0, 4 or 5. `locked` excludes a node from correction while leaving it editable in Visio.
 
 - `canvas.dpi` sets the page dimensions in inches when both page overrides are omitted. The parser assumes 96 dpi.
 - `roundPx` sets a rectangle's corner radius. Use `dash` for the Visio line pattern (1 solid, 2 dashed), and `beginArrow` and `arrow` for the two ends.

@@ -36,19 +36,80 @@ def verify(page, root):
     page.locator('.item').last.get_by_text('重试').click()
     page.locator('.bad').wait_for()
     page.locator('.item').last.get_by_title('移出队列').click()
+
+    # Drag, undo, redo, resize, create, duplicate, group, LaTeX, edge tools.
     node = page.locator('[data-id="box1"]')
     rect = node.bounding_box()
     old = page.input_value('#x')
-    page.mouse.move(rect['x']+15, rect['y']+15)
+    page.mouse.move(rect['x'] + 15, rect['y'] + 15)
     page.mouse.down()
-    page.mouse.move(rect['x']+38, rect['y']+18, steps=4)
+    page.mouse.move(rect['x'] + 38, rect['y'] + 18, steps=4)
     page.mouse.up()
-    assert page.input_value('#x') != old
+    moved = page.input_value('#x')
+    assert moved != old
     page.click('#undo')
     assert page.input_value('#x') == old
-    page.fill('#text','校对 A')
+    page.click('#redo')
+    assert page.input_value('#x') == moved
+    page.click('#undo')
+    assert page.input_value('#x') == old
+
+    # Resize handle drag
+    old_w = float(page.input_value('#w'))
+    knob = page.locator('[aria-label="缩放 box1"]')
+    kbox = knob.bounding_box()
+    page.mouse.move(kbox['x'] + kbox['width'] / 2, kbox['y'] + kbox['height'] / 2)
+    page.mouse.down()
+    page.mouse.move(kbox['x'] + kbox['width'] / 2 + 18, kbox['y'] + kbox['height'] / 2 + 8, steps=4)
+    page.mouse.up()
+    assert float(page.input_value('#w')) > old_w
+    page.click('#undo')
+
+    # Edit text & LaTeX
+    page.fill('#latex', r'\frac{1}{s}')
+    page.locator('#latex').blur()
+    assert page.input_value('#text') == '1/s'
+    page.fill('#text', '校对 A')
     page.locator('#text').blur()
     assert node.text_content() == '校对 A'
+
+    # Create scientific node, duplicate, group, delete, and edge manipulation.
+    page.select_option('#kind', 'cylinder')
+    page.click('#create')
+    assert page.locator('#node option').count() == 3
+    page.click('#duplicate')
+    assert page.locator('#node option').count() == 4
+    page.click('#group')
+    page.click('#ungroup')
+    page.click('#delete')
+    # Select the remaining created cylinder node before deleting it so box1 stays intact.
+    last_id = page.locator('#node option').last.get_attribute('value')
+    page.select_option('#node', last_id)
+    page.click('#delete')
+    assert page.locator('#node option').count() == 2
+
+    # Edge add, reverse, bend, jump, delete
+    page.click('#connect')
+    page.click('#reverse')
+    page.click('#bend')
+    page.check('#jump')
+    page.click('#straight')
+    page.click('#dropEdge')
+
+    # Wait for auto-save and verify reload restores workspace cleanly!
+    page.locator('#saved', has_text='已自动保存').wait_for()
+    page.reload()
+    page.locator('#count', has_text='2').wait_for()
+    assert page.locator('[data-id="box1"]').text_content() == '校对 A'
+
+    # Verify history comparison & custom output filename
+    page.locator('details summary', has_text='历史版本').click()
+    page.locator('#version option').first.wait_for(state='attached')
+    page.fill('#output', 'custom_out')
+    page.locator('#output').blur()
+    page.locator('#saved', has_text='已自动保存').wait_for()
+
+    # Batch export all formats
     page.check('input[value=pptx]')
     page.check('input[value=svg]')
     page.check('input[value=pdf]')
@@ -61,7 +122,7 @@ def verify(page, root):
     outputs = list(root.glob('*/*/diagram.vsdx'))
     assert len(outputs) == 2
     for vsdx in outputs:
-        for suffix in ('.vsdx','.pptx'):
+        for suffix in ('.vsdx', '.pptx'):
             with ZipFile(vsdx.with_suffix(suffix)) as z:
                 assert z.testzip() is None
         assert vsdx.with_suffix('.pdf').read_bytes().startswith(b'%PDF')
@@ -72,8 +133,18 @@ def verify(page, root):
     with page.expect_download() as download:
         page.click('#bundle')
     with ZipFile(download.value.path()) as archive:
-        assert '001-A.png/diagram.pptx' in archive.namelist()
-        assert '002-B.png/diagram.vsdx' in archive.namelist()
+        names = archive.namelist()
+        assert any(name.endswith('custom_out.pptx') for name in names), names
+        assert any(name.endswith('diagram.vsdx') for name in names), names
+
+    # Verify failed export clears stale downloads and hides stale bundle for that job.
+    page.route('**/export', lambda route: route.fulfill(status=400, json={'error': 'simulated export fail'}))
+    page.click('#export')
+    page.locator('#status', has_text='simulated export fail').wait_for()
+    assert 'VSDX' not in page.inner_text('#downloads')
+    page.unroute('**/export')
+
+    # Correction round
     page.click('#correct')
     page.locator('#correct:enabled').wait_for()
     assert '已纠错' in page.inner_text('#status'), page.inner_text('#status')
@@ -90,6 +161,6 @@ if __name__ == '__main__':
             page.goto('http://' + app.address)
             verify(page, app.root)
             browser.close()
-            print('PASS: browser drop, retry, drag, undo, batch Office exports and correction')
+            print('PASS: browser Stage 4 & 5 E2E (recovery, full editor, LaTeX, stale-export guard, batch Office exports and correction)')
         finally:
             app.shutdown()

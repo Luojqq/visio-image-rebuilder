@@ -10,12 +10,12 @@
 
 在 Windows 项目目录执行 `python -m pip install -r requirements.txt`，然后双击 `Studio.cmd`，或运行 `python scripts/studio_server.py`。启动窗口会显示本机地址并打开浏览器。仅识别和编辑草图可不装 Office。实际渲染、自动纠错和文件导出需要桌面版 Visio 与 PowerShell 7.5+，PPTX 还需要桌面版 PowerPoint。
 
-1. 先选择已安装的 OCR 语言或“仅图形”。拖入一张或多张 PNG、JPEG、WebP、BMP，每张不超过 25 MB 和 2400 万像素，也可载入 PID 示例。
-2. 点击草图节点或用右侧列表选择节点。拖动定位，修改文字、字号、尺寸和填色，可撤销最近 40 次修改。点击“对照”查看原图与草图。草图简化了字体和走线。
-3. “导出当前图”或“批量导出”默认生成 VSDX、PNG 和 JSON，可勾选 PPTX、PDF、SVG。批处理按顺序执行，识别失败的项目可单独重试。导出后可查看 Visio 实际渲染、视觉评分，或下载所有已导出项目的 ZIP。修改节点后需重新导出。
-4. “自动纠错一轮”针对当前图片，生成单独的 VSDX、PNG、JSON、差异图和报告。需要其他格式时再点击导出。
+1. 先选择已安装的 OCR 语言或“仅图形”。拖入一张或多张 PNG、JPEG、WebP、BMP，或直接打开已有项目 JSON，也可载入 PID 示例。所有编辑会自动保存，刷新页面后可自动恢复工作区。
+2. 支持完整图形编辑：新增/删除节点（含矩形、椭圆、菱形、梯形、六边形、圆柱、预定义过程、输入输出、PID 控制器、积分器、求和节点、虚线分组框）、拖动智能吸附与控制点缩放、多选组合/拆组、对齐与等距分布、复制粘贴（Ctrl+C/V/D）、撤销重做（Ctrl+Z/Y）、公式 LaTeX 与快捷科研符号输入，以及连接线新增、重连、反向、拖动折点和交叉跳线。
+3. “导出当前图”或“批量导出”默认生成 VSDX、PNG 和 JSON，可勾选 PPTX、PDF、SVG。支持实时进度条与耗时、队列暂停/取消、失败单任务重试、Office 超时保护、自定义输出文件名、历史版本对比回滚、工作区磁盘占用统计与安全清理。导出失败会自动清空过期下载链接，避免误用旧版本。
+4. 导出后可查看 Visio 实际渲染、视觉评分与箭头方向一致性检查，也可载入标注基准 JSON 执行六维质量评价（图形 20%、文字 20%、连接 25%、箭头方向 15%、布局 10%、样式 10%）。“自动纠错一轮”针对当前图片生成独立修订版。
 
-服务只监听 `127.0.0.1`，不调用在线识别。原图、草稿和每次导出保存在 `outputs/studio/` 下的独立目录。移出队列不会删除文件。刷新页面会清空队列和未导出的修改，请先下载当前 JSON 或导出。关闭启动窗口可停止服务。
+服务只监听 `127.0.0.1`，不调用在线识别。原图、草稿快照和每次导出保存在 `outputs/studio/` 下的独立目录。移出队列不会删除原文件。关闭启动窗口可停止服务。
 
 浏览器回归测试另需 `python -m pip install playwright` 和 `python -m playwright install chromium`，然后运行 `python tests/studio_browser.py`。
 
@@ -69,19 +69,20 @@ python scripts/image_to_diagram.py examples/pid-source.png outputs/pid-auto --re
 
 解析器会尝试增强浅色线条、反转深色底图，并在小图未找到节点时放大重试。深色图会转换为浅底样式。交叉处有明显实心圆点时会生成共享节点。文字归属会检查重叠面积和图形轮廓，可保留 OCR 返回的希腊字母、上下标字符和常见运算符。复杂公式、交叉点和文字拼写仍需人工检查。
 
-### 比较原图与重建图
+### 比较原图与重建图（含多维质量评价）
 
 ```powershell
-python scripts/visual_score.py examples/pid-source.png docs/images/pid-auto.png
+python scripts/visual_score.py examples/pid-source.png docs/images/pid-auto.png --model outputs/pid-auto/diagram.json
+python scripts/visual_score.py --model outputs/pid-auto/diagram.json --ref-model examples/pid.json
 ```
 
-该命令无需 Visio。加 `--render` 解析时，`review.json` 也会包含 `visual_quality`。比较图使用预览图宽高比和原图长边，最长 2048 像素。评分为 `100 × (0.7 × 边缘 F1 + 0.3 × (1 − RGB MAE / 255))`，边缘匹配容许一个比较像素的偏差。分数用于同一原图的版本比较，不能证明文字和连线语义正确。
+该命令无需 Visio。视觉评分为 `100 × (0.7 × 边缘 F1 + 0.3 × (1 − RGB MAE / 255))`；传入 `--model` 时还会基于源图端点像素特征核查箭头方向一致性，识别视觉高分但箭头反向的问题。传入 `--model` 与 `--ref-model` 时按六维加权指标评测：图形识别（20%）、文字识别（20%）、连接关系（25%）、箭头方向（15%）、布局还原（10%）和颜色样式（10%）。
 
 纠错报告 `report.json` 包含 `initial_quality`、`final_quality` 和 `score_change`。按 `final_quality.regions` 的顺序检查局部误差最大的节点。若修改降低综合分，即使平均颜色误差减小也会被拒绝。
 
-每次解析还会生成 `review.json` 校对清单，列出待核对的文字、连线与箭头，以及尚未判定语义的描摹路径。该清单能帮助人工复核，但不代表 OCR 置信度或语义识别结果。
+每次解析还会生成 `review.json` 校对清单，列出待核对的文字、连线与箭头、描摹路径，以及识别出的科研控制元件（PID、积分器、求和节点、LaTeX 公式）和反馈回路。该清单能帮助人工复核，但不代表 OCR 置信度或语义识别结果。
 
-解析器适合浅底、深色边框的框图。它按字形大小调整检测分辨率，过滤成行的文字笔画，再将坐标还原到原图。支持矩形、圆角矩形、椭圆、菱形和纯色填充。除横竖折线外，还能识别两端靠近节点的直斜线和规则的横竖虚线。部分开放线端附近的小图标可描成独立路径，但不能识别图标含义。请核对文字、箭头方向、分支和图标，尤其是线条相交或原图模糊的区域。加 `--vision-review` 可调用多模态模型辅助审查，源图会上传到配置的服务，结果写入 `review.json`，不会自动覆盖图表 JSON。
+解析器适合浅底、深色边框的框图。它按字形大小调整检测分辨率，过滤成行的文字笔画，再将坐标还原到原图。支持矩形、圆角矩形、椭圆、菱形、六边形（`hexagon`）、梯形（`trapezoid`）、输入输出平行四边形（`io`）、圆柱体（`cylinder`）、预定义过程（`process`）、多层嵌套虚线分组框（`container`）和纯色填充。除横竖折线外，还能识别两端靠近节点的直斜线、规则横竖虚线、交叉线与跳线（`jump`）。文字识别保留希腊字母、上下标及常见运算符并自动提取规范 `latex` 字段（可选 `--formula-ocr` 调用本机 `rapid-latex-ocr`）。部分开放线端附近的小图标可描成独立路径，但不能识别图标含义。请核对文字、箭头方向、分支和图标，尤其是线条相交或原图模糊的区域。加 `--vision-review` 可调用多模态模型辅助审查，源图会上传到配置的服务，结果写入 `review.json`，不会自动覆盖图表 JSON。
 
 配置 `OPENAI_API_KEY` 后显式运行 `python scripts/image_to_diagram.py source.png outputs/draft --vision-review`。默认使用 `gpt-4o-mini`，可用 `--vision-model` 修改模型，或用 `OPENAI_BASE_URL` 设置兼容接口。在线审查会上传原图。模型输出是复核建议，仍需人工确认。
 
@@ -117,7 +118,7 @@ pwsh -NoProfile -File scripts/visio_rebuild_scaffold.ps1 `
 ```
 
 - 使用 UTF-8，`canvas` 对应完整参考图。`bounds` 从左上角起算，依次为 `[左, 上, 宽, 高]`。宽高必须为正，形状不能超出画布。
-- `type` 支持 `rectangle`、`ellipse`、`diamond`（菱形）、`text`。`fontSize` 和 `linePt` 的单位是磅。设为 `locked: true` 的节点会跳过纠错，在 Visio 中仍可编辑。
+- `type` 支持 `rectangle`、`ellipse`、`diamond`（菱形）、`hexagon`（六边形）、`trapezoid`（梯形）、`io`（平行四边形）、`cylinder`（圆柱）、`process`（预定义过程）、`text`。节点可选 `latex`（保存公式并在 Visio 写入 `User.RebuildLatex`）和 `groupId`（组合标识），连线可选 `jump: true`（交叉跳线）。`fontSize` 和 `linePt` 的单位是磅。设为 `locked: true` 的节点会跳过纠错，在 Visio 中仍可编辑。
 - 节点 ID 不可重复，连线端点需与 ID 大小写一致。`from` 与 `to` 可指向同一节点以创建自环，也可用 `via` 自定义回路。完整字段见 [JSON Schema](scripts/diagram.schema.json)。
 - `canvas.dpi` 用于将画布尺寸换算成英寸，未指定纸张宽高时生效。图片解析器默认使用 96。
 - 矩形用 `roundPx` 指定圆角半径。边框、连线和路径用 `dash` 选择 Visio 线型，1 为实线，2 为虚线。`beginArrow` 和 `arrow` 分别设置起点、终点箭头，0 表示无箭头。
